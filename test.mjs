@@ -79,3 +79,16 @@ const multi = posts("11/9 8:38 AM\nChủ đề tuần 14\nDue Nov 15", 2026, lim
 const row14 = match(roster, [], multi, "Lớp", limits).rows[0];
 assert.equal(row14.pending, "2026-11-15");
 assert.ok(Number.isNaN(resolveDeadline(row14).due));
+import { prepareRoster } from "./roster.ts";
+const hdr = ["STT", "MSSV", "Họ tên", "BT"];
+const item = [1, "001", "Sinh viên mẫu", null];
+for (const second of [hdr, ["", "", "", "BT"]]) {
+  assert.deepEqual(
+    prepareRoster([["Bảng điểm"], ["Mã lớp"], hdr, second, item]),
+    [["stt", "mssv", "họ tên", "bt"], item],
+  );
+}
+assert.deepEqual(prepareRoster([["Email"], ["a@example.org"]]), [
+  ["Email"],
+  ["a@example.org"],
+]);

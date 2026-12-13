@@ -1,3 +1,4 @@
+import { prepareRoster } from "./roster.ts";
 import Excel from "exceljs";
 import Papa from "papaparse";
 import { day, date, status, labels, type Row } from "./core.ts";
@@ -79,6 +80,7 @@ export async function read(file: File, roster = false): Promise<Row[]> {
       ),
     );
   }
+  if (roster) lines = prepareRoster(lines) as any[][];
   const headers =
     lines.shift()?.map((x) => String(x).trim().toLowerCase()) || [];
   const seen = new Set<string>();
@@ -91,15 +93,17 @@ export async function read(file: File, roster = false): Promise<Row[]> {
       const val = (...names: string[]) =>
         a[headers.findIndex((h) => names.includes(h))] ?? "";
       const text = (...n: string[]) => String(val(...n)).trim();
-      const user = text("email","email address","student email") || text(
-        "tài khoản",
-        "email",
-        "student email",
-        "student username",
-        "mssv",
-        "username",
-        "email address",
-      );
+      const user =
+        text("email", "email address", "student email") ||
+        text(
+          "tài khoản",
+          "email",
+          "student email",
+          "student username",
+          "mssv",
+          "username",
+          "email address",
+        );
       const name =
         text(
           "sinh viên",

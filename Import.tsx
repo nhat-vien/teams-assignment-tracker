@@ -144,9 +144,10 @@ export default function Import({ accept }: { accept: (rows: Row[]) => void }) {
             </label>
           </div>
           <p>
-            Danh sách có cột Họ tên, MSSV, Email. ZIP theo cấu trúc Sinh viên /
-            Bài tập / Tệp. Dán thông báo từ Posts tiếng Anh theo giờ Việt Nam,
-            mỗi bài một lần.
+            Dùng bảng điểm thành phần của trường hoặc danh sách có MSSV và Họ
+            tên. Email không bắt buộc. ZIP theo cấu trúc Sinh viên / Bài tập /
+            Tệp. Dán thông báo từ Posts tiếng Anh theo giờ Việt Nam, mỗi bài một
+            lần.
           </p>
           <button className="primary" onClick={go}>
             Đối chiếu lớp
