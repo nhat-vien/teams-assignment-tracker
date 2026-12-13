@@ -223,7 +223,7 @@ assert.deepEqual(
   ],
 );
 const popupSource = (await import("node:fs")).readFileSync(
-  "extension/popup.js",
+  "extension/grades.js",
   "utf8",
 );
 const scanGrades = (innerText) =>
@@ -231,7 +231,7 @@ const scanGrades = (innerText) =>
     "document",
     popupSource.slice(
       popupSource.indexOf("function readGrades()"),
-      popupSource.indexOf("const grades ="),
+      popupSource.length,
     ) + "return readGrades()",
   )({ body: { innerText } });
 assert.equal(scanGrades(sampleReady).data.length, 6);
@@ -324,3 +324,15 @@ assert.equal(points({ ...hybrid[2], draftScore: 6 }), 2);
 assert.equal(points({ ...hybrid[3], evidence: "Không có bài" }), "");
 assert.equal(points({ ...hybrid[0], evidence: "Không có bài" }), 0);
 assert.equal(points({ ...hybrid[1], evidence: "Submitted" }), "");
+
+// A class with only part of its roster rendered must not be marked complete.
+const gradeFn = Function("document", popupSource + ";return readGrades");
+const frameMock = (total) => ({
+  body: { innerText: "To return (" + total + ")\nTest, A\nViewed" },
+  createTreeWalker: () => ({ nextNode: () => false }),
+});
+assert.equal((await gradeFn(frameMock(2))(true)).incomplete, true);
+assert.equal((await gradeFn(frameMock(1))(true)).incomplete, false);
+const manifest = JSON.parse(fs.readFileSync("extension/manifest.json", "utf8"));
+assert.ok(manifest.permissions.includes("sidePanel"));
+assert.ok(fs.existsSync("extension/" + manifest.side_panel.default_path));

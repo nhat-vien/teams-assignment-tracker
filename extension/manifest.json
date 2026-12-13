@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "version": "2.6.1",
+  "version": "2.7.0",
   "name": "Teams Tracker • Teams + SharePoint",
-  "permissions": ["activeTab", "scripting"],
+  "permissions": ["activeTab", "scripting", "sidePanel", "storage"],
   "action": {
     "default_popup": "popup.html"
   },
@@ -12,5 +12,8 @@
     "https://*.onenote.com/*",
     "https://*.office.com/*",
     "https://*.office365.com/*"
-  ]
+  ],
+  "side_panel": {
+    "default_path": "panel.html"
+  }
 }
