@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "version": "2.2.0",
+  "version": "2.3.0",
   "name": "Teams Tracker • Teams + SharePoint",
   "permissions": ["activeTab", "scripting"],
   "action": { "default_popup": "popup.html" }

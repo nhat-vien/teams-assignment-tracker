@@ -1,3 +1,4 @@
+import { exportDut } from "./dut.ts";
 import Import from "./Import";
 import React, { useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -43,7 +44,11 @@ function App() {
     filter(-1);
     field("due");
   }
+  const [template, setTemplate] = useState<File>(),
+    [digits, roundTo] = useState(1),
+    [unmatched, reportCount] = useState(0);
   function show(a: Row[], s: string) {
+    setTemplate(undefined);
     set(a);
     choose(a[0]?.cls || "");
     src(s);
@@ -182,9 +187,19 @@ function App() {
         </header>
         <fieldset disabled={busy}>
           <Import
-            accept={(a) => {
+            invalidate={() => {
+              if (template) show([], "Đã đổi đầu vào · Hãy đối chiếu lại");
+            }}
+            accept={(a, file, count) => {
               connect(undefined);
-              show(a, "Teams Posts");
+              show(
+                a,
+                a[0]?.origin === "Thư mục SharePoint"
+                  ? "Student Work"
+                  : "Teams Posts",
+              );
+              setTemplate(file);
+              reportCount(count);
             }}
           />
           <section className="bar">
@@ -293,6 +308,45 @@ function App() {
               ↓ Xuất Excel
             </button>
           </header>
+          {template && (
+            <section>
+              <div className="flex">
+                <label>
+                  Điểm BT · Làm tròn
+                  <select
+                    value={digits}
+                    onChange={(e) => roundTo(+e.target.value)}
+                  >
+                    <option value={0}>Số nguyên</option>
+                    <option value={1}>1 chữ số thập phân</option>
+                    <option value={2}>2 chữ số thập phân</option>
+                  </select>
+                </label>
+                <button
+                  className="primary"
+                  onClick={() =>
+                    run(async () => {
+                      note(await exportDut(template, resolved, digits));
+                    })
+                  }
+                >
+                  ↓ Xuất mẫu DUT (.xlsx)
+                </button>
+              </div>
+              <p>
+                {template.name} · {new Set(resolved.map((r) => r.id)).size} sinh
+                viên · BT = trung bình{" "}
+                {new Set(resolved.map((r) => r.aid)).size} bài, gồm cả điểm 0.
+                Xuất toàn lớp, bỏ qua bộ lọc. Giữ nguyên mẫu và tên tệp.
+              </p>
+              {unmatched > 0 && (
+                <p role="alert">
+                  Có {unmatched} tệp chưa ghép. Kiểm tra trước khi nhập điểm vào
+                  hệ thống.
+                </p>
+              )}
+            </section>
+          )}
           <section className="flex">
             <label>
               Lớp học phần
@@ -343,7 +397,7 @@ function App() {
             <button onClick={reset}>Đặt lại</button>
           </section>
           {start && end && start > end && <p>Khoảng ngày không hợp lệ.</p>}
-          <section>
+          <section hidden={source === "Student Work"}>
             <details>
               <summary>
                 Hạn nộp · {rule.minutes ?? 75} phút từ giờ giao ·{" "}

@@ -3,7 +3,13 @@ import JSZip from "jszip";
 import { posts, type Row } from "./core.ts";
 import { read } from "./files";
 import { combine, match } from "./match.ts";
-export default function Import({ accept }: { accept: (rows: Row[]) => void }) {
+export default function Import({
+  accept,
+  invalidate,
+}: {
+  invalidate: () => void;
+  accept: (rows: Row[], file: File, unmatched: number) => void;
+}) {
   const [cls, set] = useState(""),
     [year, y] = useState(new Date().getFullYear()),
     [text, paste] = useState(""),
@@ -13,8 +19,63 @@ export default function Import({ accept }: { accept: (rows: Row[]) => void }) {
     [msg, note] = useState(""),
     [other, warn] = useState<string[]>([]),
     [busy, wait] = useState(false);
+  const [folders, setFolders] = useState<string[]>([]),
+    [omit, exclude] = useState<string[]>([]),
+    [direct, mode] = useState(true);
+  async function chooseArchive(f: File) {
+    zip(f);
+    setFolders([]);
+    exclude([]);
+    note("");
+    warn([]);
+    if (!f?.name.toLowerCase().endsWith(".json")) {
+      mode(false);
+      return;
+    }
+    wait(true);
+    try {
+      if (f.size > 15000000) throw Error("JSON quá lớn.");
+      const input = JSON.parse(await f.text());
+      if (input.format !== "Tracker-SP2") {
+        mode(false);
+        return;
+      }
+      const titles = new Map<string, string>();
+      for (const source of [input.submitted, input.working]) {
+        for (const value of [
+          ...(source?.assignments || []),
+          ...(source?.records || []).map((r) => r.path.split("/")[1]),
+        ]) {
+          if (typeof value !== "string" || !value.trim())
+            throw Error("Thiếu tên thư mục bài.");
+          titles.set(
+            value.normalize("NFC").trim().replace(/\s+/g, " ").toLowerCase(),
+            value,
+          );
+        }
+      }
+      const names = [...titles.values()].sort((a, b) =>
+        a.localeCompare(b, "vi", { numeric: true }),
+      );
+      if (!names.length)
+        throw Error(
+          "Không tìm thấy bài. Đọc lại Student Work với tiện ích 2.3.",
+        );
+      setFolders(names);
+      mode(true);
+    } catch (e) {
+      note(e.message);
+      zip(undefined);
+    } finally {
+      wait(false);
+    }
+  }
   const deadlines = new Map<string, string>();
-  const times = posts(text, year, deadlines);
+  const times = direct
+    ? new Map<string, number>(
+        folders.filter((f) => !omit.includes(f)).map((f) => [f, NaN]),
+      )
+    : posts(text, year, deadlines);
   async function go() {
     wait(true);
     note("Đang đọc…");
@@ -23,7 +84,9 @@ export default function Import({ accept }: { accept: (rows: Row[]) => void }) {
       if (!roster || !cls.trim())
         throw Error("Nhập tên lớp và chọn danh sách sinh viên.");
 
-      if (!times.size || year < 2000 || year > 2100)
+      if (direct && !times.size)
+        throw Error("Chọn StudentWork.json và ít nhất một bài tập.");
+      if (!times.size || (!direct && (year < 2000 || year > 2100)))
         throw Error("Kiểm tra năm và mẫu bài đăng cùng ngày.");
       const people = await read(roster, true);
       if (people.length * times.size > 30000)
@@ -116,15 +179,18 @@ export default function Import({ accept }: { accept: (rows: Row[]) => void }) {
           deadlines,
           modified,
           Boolean(archive),
+          direct,
         );
       }
       if (work && !archive)
         throw Error("Cần Submitted files trước khi chấm Working.");
       const first = await readSource(archive, false),
         second = await readSource(pair ? archive : work, true);
-      const other = [...first.other, ...second.other];
+      const other = [...first.other, ...second.other].filter(
+        (path) => !direct || !omit.includes(path.split("/")[1]),
+      );
       const rows = combine(first.rows, second.rows);
-      accept(rows);
+      accept(rows, roster, other.length);
       warn(other);
       note(
         people.length +
@@ -146,47 +212,9 @@ export default function Import({ accept }: { accept: (rows: Row[]) => void }) {
   return (
     <section>
       <details open>
-        <summary>Nhập lớp từ Teams và SharePoint</summary>
-        <fieldset disabled={busy}>
-          <label htmlFor="paste-posts">
-            <strong>1. Dán danh sách bài tập vào đây (Ctrl + V)</strong>
-          </label>{" "}
-          <textarea
-            aria-label="Thông báo Teams"
-            id="paste-posts"
-            style={{
-              width: "100%",
-              padding: 12,
-              border: "2px solid #13876c",
-              borderRadius: 9,
-              fontSize: 16,
-              marginTop: 8,
-            }}
-            rows={4}
-            value={text}
-            placeholder={"9/21 8:44 AM\nBai tap 21/09\nDue Sep 21"}
-            onChange={(e) => paste(e.target.value)}
-          />
-          <p role="status">
-            {text.trim()
-              ? "Đọc được " +
-                times.size +
-                " tên bài. Kiểm tra danh sách bên dưới trước khi đối chiếu."
-              : "Trong tiện ích Teams Posts, bấm Sao chép bài tập. Sau đó bấm vào khung xanh bên trên và nhấn Ctrl + V."}
-          </p>
-          {[...times].map(([title, t]) => (
-            <div key={title}>
-              <b>{title}</b> ·{" "}
-              {isFinite(t)
-                ? "Hạn " + deadlines.get(title).split("-").reverse().join("/")
-                : "Trùng tên, hãy kiểm tra"}
-            </div>
-          ))}
-          <p>
-            Chỉ ước tính 75 phút cho bài hết hạn cùng ngày. Với bài khác ngày,
-            hãy kiểm tra giờ hạn.
-          </p>
-          <strong>2. Chọn lớp và tệp đối chiếu</strong>
+        <summary>Chấm điểm từ Student Work</summary>
+        <fieldset disabled={busy} onChangeCapture={invalidate}>
+          <strong>1. Chọn bảng điểm DUT và StudentWork.json</strong>
           <div className="flex">
             <label>
               Tên lớp và học kỳ
@@ -202,7 +230,11 @@ export default function Import({ accept }: { accept: (rows: Row[]) => void }) {
                 id="roster"
                 type="file"
                 accept=".xlsx,.csv"
-                onChange={(e) => list(e.target.files[0])}
+                onChange={(e) => {
+                  const f = e.target.files[0];
+                  list(f);
+                  if (f && !cls.trim()) set(f.name.replace(/\.[^.]+$/, ""));
+                }}
               />
             </label>
             <label>
@@ -211,34 +243,116 @@ export default function Import({ accept }: { accept: (rows: Row[]) => void }) {
                 id="archive"
                 type="file"
                 accept=".zip,.json"
-                onChange={(e) => zip(e.target.files[0])}
+                onChange={(e) => chooseArchive(e.target.files[0])}
               />
             </label>
-            <label>
-              Working riêng (chỉ bản cũ)
-              <input
-                type="file"
-                id="work"
-                accept=".json,.zip"
-                onChange={(e) => setWork(e.target.files[0])}
-              />
-            </label>
-            <label>
-              Năm giao
-              <input
-                type="number"
-                value={year}
-                onChange={(e) => y(+e.target.value)}
-              />
-            </label>
+            {!direct && (
+              <>
+                <label>
+                  Working riêng (chỉ bản cũ)
+                  <input
+                    type="file"
+                    id="work"
+                    accept=".json,.zip"
+                    onChange={(e) => setWork(e.target.files[0])}
+                  />
+                </label>
+                <label>
+                  Năm giao
+                  <input
+                    type="number"
+                    value={year}
+                    onChange={(e) => y(+e.target.value)}
+                  />
+                </label>
+              </>
+            )}
           </div>
           <p>
-            Dùng bảng điểm thành phần của trường hoặc danh sách có MSSV và Họ
-            tên. Chọn StudentWork.json do tiện ích 2.2 xuất. Không cần chọn
-            Working riêng. Giờ sửa cuối chỉ để tham khảo, không dùng để tính nộp
-            trễ. ZIP theo cấu trúc Sinh viên / Bài tập / Tệp. Dán thông báo từ
-            Posts tiếng Anh theo giờ Việt Nam, mỗi bài một lần.
+            Trên SharePoint, mở Student Work rồi bấm tiện ích để tải một JSON
+            gồm cả hai thư mục. Không cần mở Teams.
           </p>
+          <label>
+            <input
+              type="checkbox"
+              checked={!direct}
+              onChange={(e) => mode(!e.target.checked)}
+            />{" "}
+            Dùng Teams Posts để lấy hạn nộp hoặc nhập hai tệp cũ
+          </label>
+          {!direct ? (
+            <div>
+              {" "}
+              <label htmlFor="paste-posts">
+                <strong>Dán danh sách bài tập vào đây (Ctrl + V)</strong>
+              </label>{" "}
+              <textarea
+                aria-label="Thông báo Teams"
+                id="paste-posts"
+                style={{
+                  width: "100%",
+                  padding: 12,
+                  border: "2px solid #13876c",
+                  borderRadius: 9,
+                  fontSize: 16,
+                  marginTop: 8,
+                }}
+                rows={4}
+                value={text}
+                placeholder={"9/21 8:44 AM\nBai tap 21/09\nDue Sep 21"}
+                onChange={(e) => paste(e.target.value)}
+              />
+              <p role="status">
+                {text.trim()
+                  ? "Đọc được " +
+                    times.size +
+                    " tên bài. Kiểm tra danh sách bên dưới trước khi đối chiếu."
+                  : "Trong tiện ích Teams Posts, bấm Sao chép bài tập. Sau đó bấm vào khung xanh bên trên và nhấn Ctrl + V."}
+              </p>
+              {[...times].map(([title, t]) => (
+                <div key={title}>
+                  <b>{title}</b> ·{" "}
+                  {isFinite(t)
+                    ? "Hạn " +
+                      deadlines.get(title).split("-").reverse().join("/")
+                    : "Trùng tên, hãy kiểm tra"}
+                </div>
+              ))}
+              <p>
+                Chỉ ước tính 75 phút cho bài hết hạn cùng ngày. Với bài khác
+                ngày, hãy kiểm tra giờ hạn.
+              </p>
+            </div>
+          ) : (
+            <div style={{ margin: "15px 0" }}>
+              <strong>
+                2. Chọn bài tính điểm ({times.size}/{folders.length})
+              </strong>
+              <p>
+                Kiểm tra cả các thư mục trống. Bỏ chọn bài không giao cho cả lớp
+                trước khi đối chiếu.
+              </p>
+              {folders.map((f) => (
+                <label
+                  key={f}
+                  style={{ display: "inline-block", marginRight: 18 }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={!omit.includes(f)}
+                    onChange={(e) =>
+                      exclude(
+                        e.target.checked
+                          ? omit.filter((v) => v !== f)
+                          : [...omit, f],
+                      )
+                    }
+                  />
+                  {f}
+                </label>
+              ))}
+            </div>
+          )}
           <button className="primary" onClick={go}>
             Đối chiếu lớp
           </button>{" "}

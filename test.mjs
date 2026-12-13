@@ -144,3 +144,15 @@ assert.equal(
   )[0][2][20],
   "",
 );
+const fromFolders = match(
+  roster,
+  [],
+  new Map([["Empty", NaN]]),
+  "Demo",
+  new Map(),
+  new Map(),
+  true,
+  true,
+).rows;
+assert.equal(fromFolders.length, 2);
+assert.ok(fromFolders.every((r) => !Number.isFinite(r.given)));

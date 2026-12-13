@@ -9,6 +9,7 @@ export function match(
   deadlines = new Map<string, string>(),
   modified = new Map<string, number>(),
   loaded = files.length > 0,
+  fromFolders = false,
 ) {
   const people = new Map<string, Set<string>>();
   for (const r of roster)
@@ -20,7 +21,10 @@ export function match(
     }
   const titles = new Map<string, string>();
   for (const [title, time] of schedule) {
-    if (titles.has(norm(title.replaceAll("/", "_"))) || !isFinite(time))
+    if (
+      titles.has(norm(title.replaceAll("/", "_"))) ||
+      (!fromFolders && !isFinite(time))
+    )
       throw Error("Tên bài bị trùng. Chỉ giữ một thông báo cho mỗi bài.");
     titles.set(norm(title.replaceAll("/", "_")), title);
   }
@@ -61,6 +65,7 @@ export function match(
         title,
         aid: JSON.stringify([title, day(given)]),
         given,
+        origin: fromFolders ? "Thư mục SharePoint" : undefined,
         pending: deadlines.get(title) || day(given),
         due: NaN,
         sub: NaN,

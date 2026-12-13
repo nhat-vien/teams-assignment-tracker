@@ -48,3 +48,8 @@ Dùng tiện ích tại Submitted files rồi Working files, tải hai JSON riê
 
 ## 2.2 • Student Work
 Mở thư viện Student Work tại nơi hiển thị Submitted files và Working files. Chọn Đọc cả hai thư mục và tải JSON, giữ popup mở. Tracker chỉ tạo StudentWork.json khi đọc xong cả hai nguồn. Chọn tệp này ở ô StudentWork.json, bỏ qua ô Working riêng. Vẫn hỗ trợ hai tệp cũ. Điểm từng bài là 9 nếu có Submitted, 6 nếu chỉ có Working, 0 nếu đã đọc cả hai mà không thấy tệp khớp. Thiếu nguồn không tự quy thành 0. Chỉ kiểm tra tệp trực tiếp trong thư mục từng bài. Kiểm tra tên chưa ghép và các bài không giao cho cả lớp trước khi sử dụng.
+
+## 2.3 • Bảng điểm DUT
+Từ Student Work, dùng tiện ích 2.3 đọc cả hai nguồn. Chọn bảng điểm DUT gốc và StudentWork.json. Tên bài lấy từ các thư mục của cả hai nguồn, kể cả thư mục không chứa tệp. Tệp 2.2 chỉ có tên bài xuất hiện trong đường dẫn tệp. Không cần Teams Posts trừ khi muốn lấy ngày hạn. Kiểm tra danh sách, bỏ chọn bài không tính điểm hoặc không giao cho toàn lớp. Hai bài cùng tên thư mục được coi là một bài.
+
+Sau Đối chiếu lớp, Xuất Excel tạo báo cáo. Xuất mẫu DUT tạo bản sao cùng tên của file gốc với cột BT ghi số trung bình cộng tất cả bài đã chọn, gồm điểm 0, theo MSSV, không áp dụng bộ lọc xem. Mặc định một chữ số thập phân, có thể chọn 0 hoặc 2. Mẫu yêu cầu MSSV cột B, BT cột F, sinh viên từ hàng 5. Kiểm tra đúng lớp, tệp chưa ghép và điểm trước khi nhập lên hệ thống.

@@ -143,14 +143,6 @@ export function tables(rows: Row[], late: number, mssv: boolean) {
   const tasks = [...new Map(ordered.map((r) => [r.aid, r.title])).entries()];
   const sp =
     rows.some((r) => r.evidence) && rows.every((r) => r.evidence && r.k === 6);
-  const points = (r: Row) =>
-    r?.evidence === "Submitted"
-      ? 9
-      : r?.evidence === "Working"
-        ? 6
-        : r?.evidence === "Không có bài"
-          ? 0
-          : "";
   const summary = (a: Row[]) => [
     a.filter((r) => points(r) === 9).length,
     a.filter((r) => points(r) === 6).length,
@@ -360,3 +352,12 @@ export function posts(
   }
   return found;
 }
+
+export const points = (r: Row) =>
+  r?.evidence === "Submitted"
+    ? 9
+    : r?.evidence === "Working"
+      ? 6
+      : r?.evidence === "Không có bài"
+        ? 0
+        : "";

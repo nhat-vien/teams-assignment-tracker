@@ -124,6 +124,7 @@ async function readSubmitted(mode) {
     return result;
   }
   async function scan(folder) {
+    const assignments = new Set();
     const students = await get(folder, "Folders"),
       records = [];
     const queue = students.filter((s) => s.Name !== "Forms").map((s) => s.Name);
@@ -132,6 +133,7 @@ async function readSubmitted(mode) {
         const student = queue.shift();
         const base = folder + "/" + student;
         for (const task of await get(base, "Folders")) {
+          assignments.add(task.Name);
           const taskPath = base + "/" + task.Name;
           for (const f of await get(taskPath, "Files")) {
             records.push({
@@ -143,7 +145,11 @@ async function readSubmitted(mode) {
       }
     }
     await Promise.all([worker(), worker()]);
-    return { records, students: students.length };
+    return {
+      records,
+      assignments: [...assignments].sort(),
+      students: students.length,
+    };
   }
   try {
     if (mode !== "both") return { source, ...(await scan(path)) };
