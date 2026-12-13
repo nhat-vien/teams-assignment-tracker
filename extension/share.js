@@ -9,6 +9,13 @@ async function readSubmitted(mode) {
     .replace(/\/Forms\/[^/]+\.aspx$/i, "")
     .replace(/\/+$/, "");
   const parts = path.split("/");
+  const groupName =
+    document.querySelector("#SiteHeaderTitle")?.textContent.trim() ||
+    document
+      .querySelector('[data-automationid="SiteHeaderTitle"]')
+      ?.textContent.trim() ||
+    parts[2] ||
+    "SharePoint";
   const root = parts.findIndex((p) =>
     ["submitted files", "working files"].includes(p.toLowerCase()),
   );
@@ -74,7 +81,7 @@ async function readSubmitted(mode) {
           ":00+07:00",
       });
     }
-    return { source, records, skipped };
+    return { groupName, source, records, skipped };
   }
   if (
     (mode !== "both" && parts.length !== root + 1) ||
@@ -152,7 +159,7 @@ async function readSubmitted(mode) {
     };
   }
   try {
-    if (mode !== "both") return { source, ...(await scan(path)) };
+    if (mode !== "both") return { groupName, source, ...(await scan(path)) };
     const library = root >= 0 ? parts.slice(0, root).join("/") : path;
     const folders = await get(library, "Folders");
     const find = (name) =>
@@ -165,10 +172,28 @@ async function readSubmitted(mode) {
       );
     const submitted = await scan(library + "/" + sub);
     const working = await scan(library + "/" + work);
-    return { format: "Tracker-SP2", complete: true, submitted, working };
+    return {
+      groupName,
+      format: "Tracker-SP2",
+      complete: true,
+      submitted,
+      working,
+    };
   } catch (e) {
     return { error: e.message };
   }
+}
+function shareFileName(groupName, source) {
+  const raw =
+    groupName
+      .normalize("NFC")
+      .replace(/[^\p{L}\p{M}\p{N}-]+/gu, "_")
+      .replace(/^_+|_+$/g, "") || "SharePoint";
+  const prefix =
+    raw.length > 140 ? raw.slice(0, 90) + "_" + raw.slice(-48) : raw;
+  return (
+    prefix + "_" + (source ? source + "-Tracker" : "StudentWork") + ".json"
+  );
 }
 function openShare(tabId) {
   document.body.innerHTML =
@@ -192,23 +217,28 @@ function openShare(tabId) {
         ? r
         : {
             format: "Tracker-SP1",
+            groupName: r.groupName,
             source: r.source,
             records: r.records,
             partial: mode === "screen",
           };
+      const filename = shareFileName(r.groupName, both ? null : r.source);
+      state.style.overflowWrap = "anywhere";
       state.textContent = both
         ? "Submitted: " +
           r.submitted.records.length +
           " tệp · Working: " +
           r.working.records.length +
-          " tệp. Chọn StudentWork.json trong Tracker."
-        : r.source + " • " + r.records.length + " tệp.";
+          " tệp. Chọn " +
+          filename +
+          " trong Tracker."
+        : r.source + " • " + r.records.length + " tệp. " + filename;
       save.onclick = () => {
         const a = document.createElement("a");
         a.href = URL.createObjectURL(
           new Blob([JSON.stringify(data)], { type: "application/json" }),
         );
-        a.download = both ? "StudentWork.json" : r.source + "-Tracker.json";
+        a.download = filename;
         a.click();
         setTimeout(() => URL.revokeObjectURL(a.href), 10000);
       };

@@ -156,3 +156,39 @@ const fromFolders = match(
 ).rows;
 assert.equal(fromFolders.length, 2);
 assert.ok(fromFolders.every((r) => !Number.isFinite(r.given)));
+
+import vm from "node:vm";
+import fs from "node:fs";
+const shareContext = vm.createContext({
+  URL,
+  location: {
+    href: "https://example.sharepoint.com/sites/demo/StudentWork/Forms/AllItems.aspx",
+    origin: "https://example.sharepoint.com",
+  },
+  document: {
+    querySelector: (sel) =>
+      sel === "#SiteHeaderTitle"
+        ? { textContent: "Group_LT Demo 44BTh4, Tiet4, 5 K1 25-26" }
+        : null,
+  },
+  fetch: async () => ({
+    ok: true,
+    json: async () => ({
+      value: [{ Name: "Submitted files" }, { Name: "Working files" }],
+    }),
+  }),
+});
+vm.runInContext(fs.readFileSync("extension/share.js", "utf8"), shareContext);
+const resultSP = await shareContext.readSubmitted("both");
+assert.equal(
+  shareContext.shareFileName(resultSP.groupName, null),
+  "Group_LT_Demo_44BTh4_Tiet4_5_K1_25-26_StudentWork.json",
+);
+assert.equal(
+  shareContext.shareFileName("Lớp / A: B", "working"),
+  "Lớp_A_B_working-Tracker.json",
+);
+assert.equal(
+  shareContext.shareFileName("A", "submitted"),
+  "A_submitted-Tracker.json",
+);
