@@ -4,6 +4,8 @@ import React, { useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
   resolveDeadline,
+  points,
+  tiers,
   posts,
   type Rule,
   day,
@@ -32,7 +34,8 @@ function App() {
     [end, to] = useState(""),
     [by, field] = useState("due"),
     [k, filter] = useState(-1);
-  const [late, point] = useState(8),
+  const [proxy, useProxy] = useState(false),
+    [delays, setDelays] = useState<Record<string, number>>({}),
     [code, extract] = useState(false);
   const [tenant, org] = useState(import.meta.env.VITE_TENANT_ID || ""),
     [client, app] = useState(import.meta.env.VITE_CLIENT_ID || "");
@@ -48,6 +51,8 @@ function App() {
     [digits, roundTo] = useState(1),
     [unmatched, reportCount] = useState(0);
   function show(a: Row[], s: string) {
+    useProxy(false);
+    setDelays({});
     setTemplate(undefined);
     set(a);
     choose(a[0]?.cls || "");
@@ -126,9 +131,14 @@ function App() {
         " bài cùng ngày. Kiểm tra giờ giao trong bảng.",
     );
   }
+  const rowKey = (r: Row) => JSON.stringify([r.cls, r.id, r.aid]);
   const resolved = all
     .filter((r) => r.cls === cls)
-    .map((r) => resolveDeadline(r, rule));
+    .map((r) => ({
+      ...resolveDeadline(r, rule),
+      proxy,
+      delayMinutes: delays[rowKey(r)],
+    }));
   const pending = [
     ...new Map(
       resolved.filter((r) => r.pending).map((r) => [r.aid, r]),
@@ -149,8 +159,8 @@ function App() {
   });
   const counts = labels.map((_, i) => rows.filter((r) => r.k === i).length);
   const selected = rows.filter((r) => k < 0 || r.k === k);
-  const data = tables(rows, late, code),
-    table = tab === 0 ? tables(selected, late, code)[0] : data[tab];
+  const data = tables(rows, 0, code),
+    table = tab === 0 ? tables(selected, 0, code)[0] : data[tab];
   const hasFiles = resolved.some((r) => r.evidence);
   const columns =
     tab === 0
@@ -159,7 +169,10 @@ function App() {
           ...(hasFiles ? [11] : []),
           2,
           3,
-          ...(hasFiles ? [15, 16, 20, 17, 18, 19] : []),
+          20,
+          21,
+          22,
+          ...(hasFiles ? [15, 16, 17, 18, 19] : []),
           4,
           5,
           12,
@@ -501,32 +514,38 @@ function App() {
               </details>
             </section>
           )}
-          {hasFiles && (
+
+          <section>
+            <b>
+              {tiers
+                .map(
+                  (v) =>
+                    rows.filter((r) => points(r) === v).length +
+                    " lượt " +
+                    (v === "" ? "cần xác minh" : v + " điểm"),
+                )
+                .join(" · ")}
+            </b>
             <p>
-              <b>
-                {rows.filter((r) => r.evidence === "Submitted").length} lượt 9
-                điểm · {rows.filter((r) => r.evidence === "Working").length}{" "}
-                lượt 6 điểm ·{" "}
-                {rows.filter((r) => r.evidence === "Không có bài").length} lượt
-                0 điểm ·{" "}
-                {
-                  rows.filter(
-                    (r) =>
-                      !["Submitted", "Working", "Không có bài"].includes(
-                        r.evidence,
-                      ),
-                  ).length
-                }{" "}
-                lượt chưa đủ dữ liệu
-              </b>{" "}
-              · Điểm theo nguồn tệp, độc lập với giờ sửa và hạn nộp. Xem Bảng
-              học kỳ.
+              Đến 30 phút 9đ · trên 30 phút 7đ · trên 60 phút 5đ · trên 100 phút
+              3đ · trên 120 phút 2đ. Working hoặc không có tệp sau hạn tính 0.
+              Turned in mặc định 9 nếu không có báo trễ. Nhập phút trễ ở bảng
+              Bài nộp để xác nhận hoặc sửa điểm, nhập 0 nếu đúng hạn.
             </p>
-          )}
-          <div
-            className="cards"
-            style={hasFiles ? { display: "none" } : undefined}
-          >
+            {hasFiles && (
+              <label>
+                <input
+                  type="checkbox"
+                  checked={proxy}
+                  onChange={(e) => useProxy(e.target.checked)}
+                />{" "}
+                Ước tính cho Submitted thiếu trạng thái Teams bằng giờ sửa cuối
+                của tệp. Giờ sửa có thể khác giờ nộp. Kết quả áp dụng cả khi
+                xuất DUT.
+              </label>
+            )}
+          </section>
+          <div className="cards">
             {["Tất cả", ...labels].map((l, x) => {
               let i = x - 1,
                 n = i < 0 ? rows.length : counts[i];
@@ -590,7 +609,32 @@ function App() {
                         const c = color ? "#" + color : "";
                         return (
                           <td key={i}>
-                            {c ? (
+                            {tab === 0 && i === 22 ? (
+                              <>
+                                <div>
+                                  {r[i] === "" ? "—" : Number(r[i]).toFixed(2)}
+                                </div>
+                                <input
+                                  style={{ width: 92 }}
+                                  type="number"
+                                  min="0"
+                                  step="any"
+                                  placeholder="Phút trễ"
+                                  aria-label={
+                                    "Nhập phút trễ " + r[1] + " " + r[3]
+                                  }
+                                  value={delays[rowKey(selected[j])] ?? ""}
+                                  onChange={(e) => {
+                                    const value = e.target.value;
+                                    const key = rowKey(selected[j]);
+                                    const next = { ...delays };
+                                    if (!value) delete next[key];
+                                    else if (+value >= 0) next[key] = +value;
+                                    setDelays(next);
+                                  }}
+                                />
+                              </>
+                            ) : c ? (
                               <span style={{ background: c }}>{r[i]}</span>
                             ) : r[i] === "" ? (
                               "—"
@@ -622,21 +666,6 @@ function App() {
                 />{" "}
                 Dùng phần trước @ của tài khoản làm MSSV
               </label>
-            </p>
-            Điểm nộp trễ{" "}
-            <input
-              type="number"
-              min="0"
-              max="10"
-              value={late}
-              onChange={(e) =>
-                point(Math.min(10, Math.max(0, +e.target.value)))
-              }
-            />
-            <p>
-              Điểm tham khảo lấy trung bình các bài đúng giờ (10), trễ và không
-              nộp (0). Các trạng thái khác được loại khỏi mẫu số. Không ghi điểm
-              lên Teams.
             </p>
             <p>
               Xuất Excel từ dữ liệu mẫu để lấy khuôn nhập. Dùng trang đầu tiên,

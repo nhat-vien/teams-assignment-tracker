@@ -185,40 +185,109 @@ copy.onclick = async () => {
 run();
 
 function readGrades() {
-  const lines = document.body.innerText
-    .split(/[\n\t]+/)
-    .map((s) => s.trim())
-    .filter(Boolean);
-  const dates = [],
-    rows = [];
-  let group = "";
-  lines.forEach((line, i) => {
-    if (
-      /^(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]* +\d{1,2}(st|nd|rd|th)?(,? +\d{4})?( *(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday))?$/i.test(
-        line,
+  const roots = [document];
+  const frames = [];
+  for (const root of roots) {
+    for (const el of root.querySelectorAll?.("*") || []) {
+      if (el.shadowRoot) roots.push(el.shadowRoot);
+      if (el.tagName === "IFRAME" && el.src && el.getClientRects().length) {
+        try {
+          const u = new URL(el.src);
+          if (
+            u.protocol === "https:" &&
+            u.origin !== location.origin &&
+            /\.(microsoft\.com|cloud\.microsoft|onenote\.com|office\.com|office365\.com)$/i.test(
+              u.hostname,
+            )
+          )
+            frames.push(u.origin + "/*");
+        } catch {}
+      }
+    }
+  }
+  function parse(text) {
+    const lines = text
+      .normalize("NFC")
+      .replace(/[\u200b-\u200f\u202a-\u202e\ufeff]/g, "")
+      .replace(/[\u00a0\u202f]/g, " ")
+      .replace(/\r/g, "\n")
+      .replace(/(\d{1,2})\s*\n\s*(st|nd|rd|th)\b/gi, "$1$2")
+      .replace(/Due\s+at\s+(\d{1,2}:\d\d)\s*([AP]M)/gi, "\nDue at $1 $2\n")
+      .split(/[\n\t]+/)
+      .map((x) => x.trim().replace(/\s+/g, " "))
+      .filter(Boolean);
+    let group = "",
+      last = "";
+    const dates = [],
+      rows = [];
+    for (const line of lines) {
+      const header = line.match(
+        /^((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*)\s*(\d{1,2})(?:st|nd|rd|th)?(?:,?\s*(\d{4}))?(?:,?\s*(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday))?$/i,
+      );
+      if (header) {
+        group = header.slice(1).filter(Boolean).join(" ");
+        last = "";
+        continue;
+      }
+      if (
+        /^(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)$/i.test(
+          line,
+        )
       )
-    )
-      group = line;
-    if (group && i && /^Due at \d{1,2}:\d\d *[AP]M$/i.test(line))
-      dates.push(group, lines[i - 1], line);
-    if (
-      i &&
-      /^(Not turned in|Viewed|Turned in late|Turned in|Late|Excused|Reassigned)$/i.test(
-        line,
+        continue;
+      if (/^Due at \d{1,2}:\d\d [AP]M$/i.test(line)) {
+        if (group && last) dates.push(group, last, line);
+        last = "";
+        continue;
+      }
+      if (
+        last &&
+        /^(Not turned in|Viewed|Turned in late|Turned in|Late|Excused|Reassigned)$/i.test(
+          line,
+        )
       )
-    )
-      rows.push(lines[i - 1] + "\t" + line);
-  });
-  return rows.length
-    ? { kind: "Name và Status", data: rows }
-    : { kind: "hạn nộp", data: dates };
+        rows.push(last + "\t" + line);
+      last = line;
+    }
+    return dates.length
+      ? { kind: "hạn nộp", data: dates }
+      : { kind: "Name và Status", data: rows };
+  }
+  const options = [parse(document.body?.innerText || "")];
+  if (document.createTreeWalker) {
+    for (const root of roots) {
+      const walker = document.createTreeWalker(root, 4);
+      const parts = [];
+      while (walker.nextNode()) {
+        const node = walker.currentNode;
+        if (node.data.trim() && node.parentElement?.getClientRects().length)
+          parts.push(node.data);
+      }
+      options.push(parse(parts.join("\n")));
+    }
+  }
+  return {
+    ...options.sort((a, b) => b.data.length - a.data.length)[0],
+    frames,
+  };
 }
 const grades = document.querySelector("#grades"),
   preview = document.querySelector("#preview"),
   send = document.querySelector("#send"),
   feedback = document.querySelector("#feedback");
+const grant = document.querySelector("#grant");
+let origins = [];
+grant.onclick = async () => {
+  try {
+    if (await chrome.permissions.request({ origins })) return grades.onclick();
+    feedback.textContent =
+      "Đã bỏ qua quyền đọc khung. Có thể nhập hạn thủ công trong mục 3.";
+  } catch (e) {
+    feedback.textContent = e.message;
+  }
+};
 grades.onclick = async () => {
-  preview.hidden = send.hidden = true;
+  grant.hidden = preview.hidden = send.hidden = true;
   feedback.textContent = "Đang đọc…";
   try {
     const [tab] = await chrome.tabs.query({
@@ -226,29 +295,70 @@ grades.onclick = async () => {
       currentWindow: true,
     });
     if (
+      !tab.url ||
       ![
         "https://teams.microsoft.com",
         "https://teams.cloud.microsoft",
       ].includes(new URL(tab.url).origin)
     )
-      throw Error();
-    const results = await chrome.scripting.executeScript({
-      target: { tabId: tab.id, allFrames: true },
-      func: readGrades,
-    });
-    const found = results.map((x) => x.result).filter((r) => r?.data?.length);
-    if (found.length !== 1) throw Error();
+      throw Error("Hãy mở Teams Web trong tab hiện tại.");
+    const scan = (allFrames) =>
+      chrome.scripting.executeScript({
+        target: { tabId: tab.id, allFrames },
+        func: readGrades,
+      });
+    const main = await scan(false);
+    let results = main,
+      reason = "";
+    try {
+      results = await scan(true);
+    } catch (e) {
+      reason = e.message;
+    }
+    const frames = [...main, ...results].flatMap((x) => x.result?.frames || []);
+    origins = [];
+    for (const origin of new Set(frames))
+      if (!(await chrome.permissions.contains({ origins: [origin] })))
+        origins.push(origin);
+    const found = [
+      ...new Map(
+        results
+          .map((x) => x.result)
+          .filter((r) => r?.data?.length)
+          .map((r) => [JSON.stringify(r.data), r]),
+      ).values(),
+    ];
+    if (!found.length) {
+      if (origins.length) {
+        grant.hidden = false;
+        grant.textContent =
+          "Cho phép đọc khung " +
+          origins.map((o) => new URL(o).hostname).join(", ");
+      }
+      throw Error(
+        (reason ||
+          "Không nhận ra ngày và giờ trong " +
+            results.length +
+            " khung đã đọc.") +
+          " " +
+          (origins.length ? "Bấm nút cấp quyền bên dưới rồi thử lại. " : "") +
+          "Có thể nhập hạn trực tiếp tại mục 3 → tên bài.",
+      );
+    }
+    if (found.length > 1)
+      throw Error("Có nhiều bảng khác nhau. Chỉ mở một lớp rồi đọc lại.");
     const r = found[0];
     preview.value = r.data.join("\n");
     preview.hidden = send.hidden = false;
     feedback.textContent =
-      "Kiểm tra " +
+      "Đã đọc " +
+      r.data.length / (r.kind === "hạn nộp" ? 3 : 1) +
+      " dòng " +
       r.kind +
-      " rồi dán vào Tracker → mục 3 → " +
+      ". Kiểm tra rồi dán vào mục 3 → " +
       (r.kind === "hạn nộp" ? "ô dưới năm." : "tên bài tương ứng.");
-  } catch {
-    feedback.textContent =
-      "Chưa đọc được. Trên Teams Web, bôi chọn danh sách từ ngày đến giờ hạn hoặc hai cột Name và Status, nhấn Ctrl+C và dán vào mục 3 của Tracker.";
+  } catch (e) {
+    feedback.textContent = e.message;
   }
 };
 send.onclick = async () => {

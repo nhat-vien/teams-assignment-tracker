@@ -24,6 +24,8 @@ export type Row = {
   evidence?: string;
   names?: string;
   modified?: string;
+  delayMinutes?: number;
+  proxy?: boolean;
   origin?: string;
   cutoff?: number;
 };
@@ -141,20 +143,19 @@ export function tables(rows: Row[], late: number, mssv: boolean) {
       (isFinite(b.given) ? b.given : b.due),
   );
   const tasks = [...new Map(ordered.map((r) => [r.aid, r.title])).entries()];
-  const sp =
-    rows.some((r) => r.evidence) && rows.every((r) => r.evidence && r.k === 6);
-  const summary = (a: Row[]) => [
-    a.filter((r) => points(r) === 9).length,
-    a.filter((r) => points(r) === 6).length,
-    a.filter((r) => points(r) === 0).length,
-    a.filter((r) => points(r) === "").length,
-  ];
-  const cols = [
-    "Submitted (9)",
-    "Working (6)",
-    "Không có bài (0)",
-    "Chưa đủ dữ liệu",
-  ];
+
+  const sp = rows.some((r) => r.evidence);
+  const summary = (a: Row[]) =>
+    tiers.map((v) => a.filter((r) => points(r) === v).length);
+  const cols = tiers.map((v) => (v === "" ? "Chưa đủ dữ liệu" : v + " điểm"));
+  function mean(a: Row[]) {
+    const scores = a.map(points);
+    return scores.some((v) => v === "")
+      ? ""
+      : +(
+          scores.reduce<number>((n, v) => n + Number(v), 0) / scores.length
+        ).toFixed(2);
+  }
   function compare(r: Row) {
     const t = date(r.modified),
       limit = r.cutoff ?? r.due;
@@ -176,20 +177,12 @@ export function tables(rows: Row[], late: number, mssv: boolean) {
       a[0].name,
       code(a[0]),
       ...(sp ? [] : [a[0].user]),
-      ...tasks.map(([key]) =>
-        sp
-          ? points(a.find((r) => r.aid === key))
-          : a.find((r) => r.aid === key)?.evidence ||
-            labels[a.find((r) => r.aid === key)?.k] ||
-            "—",
-      ),
+
+      ...tasks.map(([key]) => points(a.find((r) => r.aid === key))),
       ...(sp
         ? summary(a)
-        : [
-            ...c,
-            n ? Math.round((100 * (c[0] + c[1])) / n) + "%" : "—",
-            n ? +((10 * c[0] + late * c[1]) / n).toFixed(2) : "—",
-          ]),
+        : [...c, n ? Math.round((100 * (c[0] + c[1])) / n) + "%" : "—"]),
+      mean(a),
     ];
   });
   return [
@@ -205,7 +198,9 @@ export function tables(rows: Row[], late: number, mssv: boolean) {
         "Tên tệp",
         "Sửa cuối (VN)",
         "So sánh giờ sửa (tham khảo)",
-        "Điểm theo tệp",
+        "Điểm BT",
+        "Căn cứ tính điểm",
+        "Trễ (phút)",
       ],
       ...rows.map((r) => [
         r.cls,
@@ -231,6 +226,8 @@ export function tables(rows: Row[], late: number, mssv: boolean) {
         r.modified || "",
         compare(r),
         points(r),
+        grade(r).source,
+        grade(r).minutes ?? "",
       ]),
     ],
     [
@@ -245,7 +242,8 @@ export function tables(rows: Row[], late: number, mssv: boolean) {
               ? " (ước tính)"
               : ""),
         ),
-        ...(sp ? cols : [...labels, "Tỷ lệ nộp", "Điểm tham khảo"]),
+        ...(sp ? cols : [...labels, "Tỷ lệ nộp"]),
+        "Điểm TB",
       ],
       ...students,
     ],
@@ -353,11 +351,53 @@ export function posts(
   return found;
 }
 
-export const points = (r: Row) =>
-  r?.evidence === "Submitted"
-    ? 9
-    : r?.evidence === "Working"
-      ? 6
-      : r?.evidence === "Không có bài"
-        ? 0
-        : "";
+export const tiers = [9, 7, 5, 3, 2, 0, ""] as const;
+export const scale = (minutes: number) =>
+  minutes > 120
+    ? 2
+    : minutes > 100
+      ? 3
+      : minutes > 60
+        ? 5
+        : minutes > 30
+          ? 7
+          : 9;
+export function grade(r?: Row): {
+  score: number | "";
+  source: string;
+  minutes?: number;
+} {
+  const missing = { score: "" as const, source: "Cần xác minh" };
+  if (!r) return missing;
+  const timed = (minutes: number, source: string) => ({
+    score: scale(minutes),
+    source,
+    minutes,
+  });
+  if (Number.isFinite(r.delayMinutes) && r.delayMinutes >= 0)
+    return timed(r.delayMinutes, "Nhập tay");
+  if ([4, 5].includes(r.k)) return missing;
+  const limit = r.cutoff ?? r.due;
+  const raw = (r.raw || "").trim().toLowerCase();
+  if (/^(not turned in|viewed)$/.test(raw) && r.evidence === "Submitted")
+    return missing;
+  if (Number.isFinite(r.sub) && Number.isFinite(limit) && ![2, 3].includes(r.k))
+    return timed(Math.max(0, (r.sub - limit) / 60000), "Giờ nộp");
+  if (r.k === 0 && !Number.isFinite(r.sub))
+    return { score: 9, source: "Đúng giờ" };
+  if (r.k === 2) return { score: 0, source: "Không nộp" };
+  if (r.k === 3) return missing;
+  if (r.k === 1 || /^(turned in late|late)$/.test(raw)) return missing;
+  if (raw === "turned in")
+    return { score: 9, source: "Turned in · chưa có giờ" };
+  if (r.evidence === "Submitted") {
+    const t = date(r.modified);
+    if (r.proxy && Number.isFinite(t) && Number.isFinite(limit))
+      return timed(Math.max(0, (t - limit) / 60000), "Ước tính từ giờ sửa");
+    return missing;
+  }
+  if (["Working", "Không có bài"].includes(r.evidence) && !(limit > Date.now()))
+    return { score: 0, source: "Không có Submitted" };
+  return missing;
+}
+export const points = (r: Row) => grade(r).score;

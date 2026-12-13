@@ -1,5 +1,5 @@
 import { readyDates, applyReady } from "./ready.ts";
-import { fmt } from "./core.ts";
+import { fmt, date } from "./core.ts";
 import React, { useState } from "react";
 import JSZip from "jszip";
 import { posts, type Row } from "./core.ts";
@@ -26,10 +26,12 @@ export default function Import({
     [direct, mode] = useState(true);
   const [ready, setReady] = useState(""),
     [statuses, setStatuses] = useState<Record<string, string>>({});
+  const [manual, setManual] = useState<Record<string, string>>({});
   const dueFor = readyDates(ready, year);
   async function chooseArchive(f: File) {
     zip(f);
     setReady("");
+    setManual({});
     setStatuses({});
     setFolders([]);
     exclude([]);
@@ -198,6 +200,15 @@ export default function Import({
       );
       const rows = combine(first.rows, second.rows);
       const report = direct ? applyReady(rows, ready, year, statuses) : null;
+      if (direct)
+        for (const r of rows)
+          if (Object.hasOwn(manual, r.title) && manual[r.title]) {
+            r.due = date(manual[r.title]);
+            r.origin = "Thủ công";
+            r.pending = undefined;
+            if (["viewed", "not turned in"].includes(r.raw?.toLowerCase()))
+              r.k = r.due < Date.now() ? 2 : 3;
+          }
       accept(rows, roster, other.length);
       warn(other);
       note(
@@ -372,7 +383,7 @@ export default function Import({
                 <details>
                   <summary>3. Teams → Ready to grade (tùy chọn)</summary>
                   <p>
-                    Chọn đúng lớp trên Teams Web. Dùng tiện ích 2.4 hoặc sao
+                    Chọn đúng lớp trên Teams Web. Dùng tiện ích 2.5 hoặc sao
                     chép từ tiêu đề ngày đến giờ hạn. Kiểm tra năm và múi giờ
                     Việt Nam.
                   </p>
@@ -397,17 +408,28 @@ export default function Import({
                   />
                   <p>
                     Mở từng bài bên dưới để dán hai cột Name và Status của đúng
-                    bài. Turned in chưa có giờ sẽ thuộc nhóm Cần kiểm tra. Điểm
-                    9/6/0 vẫn theo tệp.
+                    bài. Nếu thiếu hạn, mở tên bài và nhập ngày giờ trực tiếp.
                   </p>
                   {[...times.keys()].map((f) => (
                     <details key={f}>
                       <summary>
-                        {f} · {fmt(dueFor(f)) || "Chưa ghép được hạn"}{" "}
+                        {f} ·{" "}
+                        {fmt(date(manual[f]) || dueFor(f)) ||
+                          "Chưa ghép được hạn"}{" "}
                         {Object.hasOwn(statuses, f) && statuses[f]
                           ? " · Đã nhập"
                           : ""}
                       </summary>
+                      <label>
+                        Hạn thủ công (giờ Việt Nam)
+                        <input
+                          type="datetime-local"
+                          value={Object.hasOwn(manual, f) ? manual[f] : ""}
+                          onChange={(e) =>
+                            setManual({ ...manual, [f]: e.target.value })
+                          }
+                        />
+                      </label>
                       <textarea
                         rows={4}
                         style={{ width: "100%" }}
@@ -434,11 +456,11 @@ export default function Import({
             </a>
           )}
           <p>
-            Ưu tiên Submitted (9). Chỉ có Working (6). Không có tệp ở cả hai
-            (0). Với StudentWork.json chỉ cần chọn một tệp, bỏ qua ô Working
-            riêng. Chỉ đọc tên tệp trong ZIP. Thiếu tệp chưa đủ kết luận không
-            nộp. Mọi cặp sinh viên và bài đều cần đối chiếu với Teams trước khi
-            tính điểm.
+            Chấm theo phút trễ. Chỉ có Working hoặc không có tệp ở cả hai (0).
+            Với StudentWork.json chỉ cần chọn một tệp, bỏ qua ô Working riêng.
+            Chỉ đọc tên tệp trong ZIP. Thiếu tệp chưa đủ kết luận không nộp. Mọi
+            cặp sinh viên và bài đều cần đối chiếu với Teams trước khi tính
+            điểm.
           </p>
           <strong style={{ fontSize: 14 }}>{msg}</strong>
           {!!other.length && (

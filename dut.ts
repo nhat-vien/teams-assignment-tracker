@@ -8,7 +8,7 @@ export function averages(rows: Row[], decimals: number) {
     const score = points(r);
     if (!r.student || score === "")
       throw Error(
-        "Thiếu MSSV hoặc thiếu dữ liệu điểm. Kiểm tra cả hai nguồn SharePoint.",
+        "Thiếu MSSV hoặc thiếu dữ liệu điểm. Kiểm tra các dòng cần xác minh và điền phút trễ.",
       );
     if (!ids.has(r.student)) ids.set(r.student, new Map());
     const grades = ids.get(r.student);

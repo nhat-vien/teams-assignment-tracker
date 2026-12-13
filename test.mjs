@@ -117,7 +117,7 @@ assert.deepEqual(
   tables(scores, 8, true)[0]
     .slice(1)
     .map((r) => r[20]),
-  [9, 6],
+  ["", 0],
 );
 assert.equal(tables(combine(sample, sample), 8, true)[0][2][20], 0);
 const emptySource = match(
@@ -130,8 +130,8 @@ const emptySource = match(
   true,
 ).rows;
 assert.deepEqual(
-  tables(combine(emptySource, emptySource), 8, true)[2][1].slice(-4),
-  [0, 0, 2, 0],
+  tables(combine(emptySource, emptySource), 8, true)[2][1].slice(-2),
+  [2, 0],
 );
 assert.equal(
   tables(
@@ -238,4 +238,38 @@ assert.equal(scanGrades(sampleReady).data.length, 6);
 assert.equal(
   scanGrades("Nguyễn, A\nNot turned in\nNguyễn B\tTurned in").data.length,
   2,
+);
+import { points, scale } from "./core.ts";
+for (const [minute, exact, after] of [
+  [30, 9, 7],
+  [60, 7, 5],
+  [100, 5, 3],
+  [120, 3, 2],
+]) {
+  const row = { k: 1, due: d, sub: d + minute * 60000 };
+  assert.equal(points(row), exact);
+  assert.equal(points({ ...row, sub: row.sub + 1 }), after);
+  assert.equal(scale(minute + 1 / 60), after);
+}
+assert.equal(points({ k: 1, raw: "Turned in late" }), "");
+assert.equal(points({ k: 6, raw: "Turned in" }), 9);
+assert.equal(
+  points({
+    k: 6,
+    evidence: "Submitted",
+    modified: fmt(d + 3600000),
+    due: d,
+    proxy: true,
+  }),
+  7,
+);
+assert.equal(
+  points({ k: 6, evidence: "Submitted", modified: fmt(d + 3600000), due: d }),
+  "",
+);
+assert.equal(points({ k: 1, delayMinutes: 101 }), 3);
+assert.deepEqual(
+  scanGrades("Sep\u00a016\nth\nWednesday\nBai tap 16/09Due at 11:40\u202fAM")
+    .data,
+  ["Sep 16", "Bai tap 16/09", "Due at 11:40 AM"],
 );
