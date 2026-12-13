@@ -29,13 +29,34 @@ export default function Import({ accept }: { accept: (rows: Row[]) => void }) {
         throw Error("Chia nhỏ theo nhóm bài, tối đa 30.000 dòng.");
       if (archive?.size > 300 * 1024 * 1024)
         throw Error("Chọn ZIP dưới 300 MB.");
-      const files = archive
-        ? Object.values(
-            (await JSZip.loadAsync(await archive.arrayBuffer())).files,
+      const modified = new Map<string, number>();
+      const isJSON = archive?.name.toLowerCase().endsWith(".json");
+      if (isJSON) {
+        if (archive.size > 15000000) throw Error("JSON quá lớn.");
+        const input = JSON.parse(await archive.text());
+        if (input.format !== "Tracker-SP1" || !Array.isArray(input.records))
+          throw Error("Chọn JSON xuất từ tiện ích Teams Tracker.");
+        for (const item of input.records) {
+          if (
+            typeof item.path !== "string" ||
+            item.path.split("/").length !== 3 ||
+            typeof item.modified !== "string" ||
+            !/(Z|[+-]\d\d:\d\d)$/i.test(item.modified) ||
+            !Number.isFinite(Date.parse(item.modified))
           )
-            .filter((f) => !f.dir)
-            .map((f) => f.name)
-        : [];
+            throw Error("Đường dẫn hoặc giờ sửa tệp không hợp lệ.");
+          modified.set(item.path, Date.parse(item.modified));
+        }
+      }
+      const files = isJSON
+        ? [...modified.keys()]
+        : archive
+          ? Object.values(
+              (await JSZip.loadAsync(await archive.arrayBuffer())).files,
+            )
+              .filter((f) => !f.dir)
+              .map((f) => f.name)
+          : [];
       if (archive && !files.length)
         throw Error("Không tìm thấy tệp trong ZIP.");
       const { rows, other } = match(
@@ -44,6 +65,7 @@ export default function Import({ accept }: { accept: (rows: Row[]) => void }) {
         times,
         cls.trim(),
         deadlines,
+        modified,
       );
       accept(rows);
       warn(other);
@@ -126,11 +148,11 @@ export default function Import({ accept }: { accept: (rows: Row[]) => void }) {
               />
             </label>
             <label>
-              Submitted files (.zip, tùy chọn)
+              SharePoint (.json hoặc .zip)
               <input
                 id="archive"
                 type="file"
-                accept=".zip"
+                accept=".zip,.json"
                 onChange={(e) => zip(e.target.files[0])}
               />
             </label>
@@ -145,9 +167,10 @@ export default function Import({ accept }: { accept: (rows: Row[]) => void }) {
           </div>
           <p>
             Dùng bảng điểm thành phần của trường hoặc danh sách có MSSV và Họ
-            tên. Email không bắt buộc. ZIP theo cấu trúc Sinh viên / Bài tập /
-            Tệp. Dán thông báo từ Posts tiếng Anh theo giờ Việt Nam, mỗi bài một
-            lần.
+            tên. Chọn JSON do tiện ích xuất hoặc ZIP. Giờ sửa cuối chỉ để tham
+            khảo, không dùng để tính nộp trễ. ZIP theo cấu trúc Sinh viên / Bài
+            tập / Tệp. Dán thông báo từ Posts tiếng Anh theo giờ Việt Nam, mỗi
+            bài một lần.
           </p>
           <button className="primary" onClick={go}>
             Đối chiếu lớp

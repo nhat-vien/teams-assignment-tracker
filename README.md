@@ -36,3 +36,9 @@ Trong mục Hạn nộp, điều chỉnh thời lượng, gia hạn và mốc th
 3. Trong SharePoint tải ZIP từ Student Work / Submitted files. Chọn danh sách XLSX hoặc CSV một dòng mỗi sinh viên với Họ tên, MSSV, Email. Đặt MSSV kiểu văn bản để giữ số 0 đầu. Dán bài đăng, chọn năm rồi Đối chiếu lớp.
 4. Chỉ nhận thông báo có ngày giao và hạn cùng ngày. Các bài không khớp mẫu bị bỏ qua, cần so số lượng. Nếu tên bài có dấu / thì quy ước tên thư mục dùng _. Ghép duy nhất theo tên, tài khoản hoặc mã và tên bài. Kiểm tra tệp chưa ghép. Bảng tạo mọi cặp sinh viên và bài nên có thể gồm người không được giao bài.
 5. ZIP không cung cấp bằng chứng về giờ nộp. Trang Chi tiết ghi tình trạng tệp, Bảng học kỳ dùng tình trạng tệp khi đối chiếu ZIP. Xuất Excel để lưu. Nếu có giờ nộp thật, nhập vào cột Nộp lúc và đặt Trạng thái gốc thành submitted trước khi nhập lại. Không sử dụng thời gian chỉnh sửa tệp để tính điểm.
+
+## SharePoint • Tiện ích 2.0
+
+Giải nén TeamsPosts.zip, cập nhật tiện ích trên Edge hoặc Chrome. Mở thư mục Student Work → Submitted files trên SharePoint của lớp, bấm tiện ích → Đọc cả lớp. Giữ popup mở đến khi hoàn tất. Thao tác này chỉ yêu cầu tên thư mục, tên tệp và TimeLastModified qua SharePoint REST bằng phiên đang có của người dùng. Chỉ hỗ trợ đường dẫn /sites/ hoặc /teams/ và cấu trúc Submitted files / sinh viên / bài / tệp trực tiếp. Không tải bài làm hay ghi dữ liệu lên SharePoint. Nếu thiếu quyền, dùng ZIP. Đọc bài đang mở chỉ đọc các dòng tệp đã tải trong giao diện, cần UTC+7 và giờ Mỹ dạng M/D/YYYY h:mm AM. Có thể bỏ sót các dòng chưa tải.
+
+Tải JSON, giữ riêng trên máy và chọn trong ô SharePoint ở mục 2 cùng danh sách lớp và nội dung Posts. Cột Sửa cuối (VN) lấy giờ sửa muộn nhất của các tệp ghép được. Không dùng để xác định Turn in hay tự động tính điểm. Kiểm tra các mục chưa ghép trước khi kết luận.

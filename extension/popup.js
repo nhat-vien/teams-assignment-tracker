@@ -126,6 +126,8 @@ async function run() {
       active: true,
       currentWindow: true,
     });
+    if (new URL(tab.url).hostname.endsWith(".sharepoint.com"))
+      return openShare(tab.id);
     if (
       ![
         "https://teams.microsoft.com",

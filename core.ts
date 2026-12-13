@@ -23,6 +23,7 @@ export type Row = {
   student?: string;
   evidence?: string;
   names?: string;
+  modified?: string;
   origin?: string;
   cutoff?: number;
 };
@@ -169,6 +170,7 @@ export function tables(rows: Row[], late: number, mssv: boolean) {
         "Trạng thái gốc",
         "SharePoint",
         "Tên tệp",
+        "Sửa cuối (VN)",
       ],
       ...rows.map((r) => [
         r.cls,
@@ -191,6 +193,7 @@ export function tables(rows: Row[], late: number, mssv: boolean) {
         r.raw ?? labels[r.k],
         r.evidence || "",
         r.names || "",
+        r.modified || "",
       ]),
     ],
     [

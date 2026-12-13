@@ -179,6 +179,7 @@ export async function read(file: File, roster = false): Promise<Row[]> {
         student,
         evidence: text("sharepoint"),
         names: text("tên tệp"),
+        modified: text("sửa cuối (vn)"),
         user,
         name,
         title,
