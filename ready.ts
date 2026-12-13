@@ -79,7 +79,7 @@ export function applyReady(
       .filter(Boolean);
     lines.forEach((line, i) => {
       const m = line.match(
-        /^(?:(.+?)\s+)??(not turned in|viewed|turned in late|turned in|late|excused|reassigned)$/i,
+        /^(?:(.+?)\s+)??(not turned in|viewed|turned in(?: .+)? late|turned in|late|excused|reassigned)$/i,
       );
       if (!m) return;
       const r = lookup.get(

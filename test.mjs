@@ -273,3 +273,34 @@ assert.deepEqual(
     .data,
   ["Sep 16", "Bai tap 16/09", "Due at 11:40 AM"],
 );
+import { grade } from "./core.ts";
+for (const [duration, minutes, expected] of [
+  ["11 hours", 660, 2],
+  ["30 minutes", 30, 9],
+  ["1 hour", 60, 7],
+  ["1 hour 1 minute", 61, 5],
+  ["1 hour, 41 minutes", 101, 3],
+  ["2 hours", 120, 3],
+  ["2 hours 1 second", 120 + 1 / 60, 2],
+  ["1 day", 1440, 2],
+  ["some time", undefined, ""],
+]) {
+  const raw = "Turned in " + duration + " late";
+  const extracted = scanGrades("Test, A\t" + raw + "\nTest, B\tTurned in");
+  const group = ["A", "B"].map((n) => ({
+    title: "Test",
+    name: "Test " + n,
+    user:n,id:n,aid:"test",
+    k: 6,
+    sub: NaN,
+  }));
+  assert.equal(
+    applyReady(group, "", 2026, { Test: extracted.data.join("\n") }).count,
+    2,
+  );
+  assert.equal(group[0].k, 1);
+  assert.equal(grade(group[0]).minutes, minutes);
+  assert.equal(points(group[0]), expected);
+  assert.equal(points(group[1]), 9);
+  assert.equal(tables(group, 0, true)[0][1][20], expected);
+}

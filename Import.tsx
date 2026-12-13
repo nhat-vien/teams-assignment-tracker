@@ -383,7 +383,7 @@ export default function Import({
                 <details>
                   <summary>3. Teams → Ready to grade (tùy chọn)</summary>
                   <p>
-                    Chọn đúng lớp trên Teams Web. Dùng tiện ích 2.5 hoặc sao
+                    Chọn đúng lớp trên Teams Web. Dùng tiện ích 2.5.1 hoặc sao
                     chép từ tiêu đề ngày đến giờ hạn. Kiểm tra năm và múi giờ
                     Việt Nam.
                   </p>
@@ -434,7 +434,7 @@ export default function Import({
                         rows={4}
                         style={{ width: "100%" }}
                         placeholder={
-                          "Nguyễn Văn, An\tTurned in\nTrần Minh, Bình\tViewed"
+                          "Nguyễn Văn, An\tTurned in\nTrần Minh, Bình\tTurned in 11 hours late"
                         }
                         value={Object.hasOwn(statuses, f) ? statuses[f] : ""}
                         onChange={(e) =>

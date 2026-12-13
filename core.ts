@@ -55,6 +55,29 @@ export const fmt = (n: number) =>
       " " +
       new Date(n + 25200000).toISOString().slice(11, 19)
     : "";
+export function teamsMinutes(raw: string) {
+  const match = raw.trim().match(/^turned in (.+) late$/i);
+  if (!match) return undefined;
+  const tokens = match[1]
+    .toLowerCase()
+    .replace(/\s*,\s*|\s+and\s+/g, " ")
+    .trim();
+  if (
+    !/^(?:\d+\s*(?:days?|hours?|hrs?|minutes?|mins?|seconds?|secs?)\s*)+$/.test(
+      tokens,
+    )
+  )
+    return undefined;
+  let total = 0,
+    last = Infinity;
+  for (const [, n, u] of tokens.matchAll(/(\d+)\s*([a-z]+)/g)) {
+    const unit = { d: 86400, h: 3600, m: 60, s: 1 }[u[0]];
+    if (unit >= last) return undefined;
+    last = unit;
+    total += Number(n) * unit;
+  }
+  return Number.isSafeInteger(total) ? total / 60 : undefined;
+}
 export function status(
   s: string,
   d: number,
@@ -67,6 +90,7 @@ export function status(
   s = s.toLowerCase().trim();
   if (["excused", "miễn"].includes(s)) return 4;
   if (s === "reassigned") return 5;
+  if (/^turned in .+ late$/.test(s)) return 1;
   if (["turned in late", "late", "đã nộp muộn"].includes(s)) return 1;
   if (
     [
@@ -383,6 +407,9 @@ export function grade(r?: Row): {
     return missing;
   if (Number.isFinite(r.sub) && Number.isFinite(limit) && ![2, 3].includes(r.k))
     return timed(Math.max(0, (r.sub - limit) / 60000), "Giờ nộp");
+  const minutes = teamsMinutes(raw);
+  if (minutes !== undefined)
+    return timed(minutes, "Teams · thời lượng hiển thị");
   if (r.k === 0 && !Number.isFinite(r.sub))
     return { score: 9, source: "Đúng giờ" };
   if (r.k === 2) return { score: 0, source: "Không nộp" };

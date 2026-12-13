@@ -211,6 +211,10 @@ function readGrades() {
       .replace(/[\u200b-\u200f\u202a-\u202e\ufeff]/g, "")
       .replace(/[\u00a0\u202f]/g, " ")
       .replace(/\r/g, "\n")
+      .replace(
+        /Turned in\s+((?:\d+\s*(?:days?|hours?|hrs?|minutes?|mins?|seconds?|secs?)[\s,]*)+)late\b/gi,
+        (_, v) => "Turned in " + v.trim().replace(/\s+/g, " ") + " late",
+      )
       .replace(/(\d{1,2})\s*\n\s*(st|nd|rd|th)\b/gi, "$1$2")
       .replace(/Due\s+at\s+(\d{1,2}:\d\d)\s*([AP]M)/gi, "\nDue at $1 $2\n")
       .split(/[\n\t]+/)
@@ -242,7 +246,7 @@ function readGrades() {
       }
       if (
         last &&
-        /^(Not turned in|Viewed|Turned in late|Turned in|Late|Excused|Reassigned)$/i.test(
+        /^(Not turned in|Viewed|Turned in(?: .+)? late|Turned in|Late|Excused|Reassigned)$/i.test(
           line,
         )
       )
