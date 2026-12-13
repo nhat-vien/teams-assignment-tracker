@@ -28,6 +28,22 @@ export default function Import({ accept }: { accept: (rows: Row[]) => void }) {
       const people = await read(roster, true);
       if (people.length * times.size > 30000)
         throw Error("Chia nhỏ theo nhóm bài, tối đa 30.000 dòng.");
+      let pair;
+      if (
+        archive?.name.toLowerCase().endsWith(".json") &&
+        archive.size <= 15000000
+      ) {
+        const input = JSON.parse(await archive.text());
+        if (input.format === "Tracker-SP2") {
+          if (
+            input.complete !== true ||
+            !Array.isArray(input.submitted?.records) ||
+            !Array.isArray(input.working?.records)
+          )
+            throw Error("Thiếu một nguồn. Hãy đọc lại cả hai thư mục.");
+          pair = input;
+        }
+      }
       async function readSource(archive: File, working: boolean) {
         if (archive?.size > 300 * 1024 * 1024)
           throw Error("Chọn ZIP dưới 300 MB.");
@@ -35,7 +51,19 @@ export default function Import({ accept }: { accept: (rows: Row[]) => void }) {
         const isJSON = archive?.name.toLowerCase().endsWith(".json");
         if (isJSON) {
           if (archive.size > 15000000) throw Error("JSON quá lớn.");
-          const input = JSON.parse(await archive.text());
+          const input = pair
+            ? {
+                format: "Tracker-SP1",
+                source: working ? "working" : "submitted",
+                records: working
+                  ? pair.working.records
+                  : pair.submitted.records,
+              }
+            : JSON.parse(await archive.text());
+          if (input.partial)
+            throw Error(
+              "Không chấm cả lớp từ dữ liệu một bài. Hãy đọc cả hai thư mục.",
+            );
           if (
             (working && input.source !== "working") ||
             (!working && input.source === "working")
@@ -64,7 +92,7 @@ export default function Import({ accept }: { accept: (rows: Row[]) => void }) {
                 .filter((f) => !f.dir)
                 .map((f) => f.name)
             : [];
-        if (archive && !files.length)
+        if (archive && !files.length && !isJSON)
           throw Error("Không tìm thấy tệp trong ZIP.");
         if (
           files.some((f) =>
@@ -87,12 +115,13 @@ export default function Import({ accept }: { accept: (rows: Row[]) => void }) {
           cls.trim(),
           deadlines,
           modified,
+          Boolean(archive),
         );
       }
       if (work && !archive)
         throw Error("Cần Submitted files trước khi chấm Working.");
       const first = await readSource(archive, false),
-        second = await readSource(work, true);
+        second = await readSource(pair ? archive : work, true);
       const other = [...first.other, ...second.other];
       const rows = combine(first.rows, second.rows);
       accept(rows);
@@ -177,7 +206,7 @@ export default function Import({ accept }: { accept: (rows: Row[]) => void }) {
               />
             </label>
             <label>
-              Submitted files · 9 điểm
+              StudentWork.json hoặc Submitted cũ
               <input
                 id="archive"
                 type="file"
@@ -186,7 +215,7 @@ export default function Import({ accept }: { accept: (rows: Row[]) => void }) {
               />
             </label>
             <label>
-              Working files · 6 điểm
+              Working riêng (chỉ bản cũ)
               <input
                 type="file"
                 id="work"
@@ -205,10 +234,10 @@ export default function Import({ accept }: { accept: (rows: Row[]) => void }) {
           </div>
           <p>
             Dùng bảng điểm thành phần của trường hoặc danh sách có MSSV và Họ
-            tên. Chọn JSON do tiện ích xuất hoặc ZIP. Giờ sửa cuối chỉ để tham
-            khảo, không dùng để tính nộp trễ. ZIP theo cấu trúc Sinh viên / Bài
-            tập / Tệp. Dán thông báo từ Posts tiếng Anh theo giờ Việt Nam, mỗi
-            bài một lần.
+            tên. Chọn StudentWork.json do tiện ích 2.2 xuất. Không cần chọn
+            Working riêng. Giờ sửa cuối chỉ để tham khảo, không dùng để tính nộp
+            trễ. ZIP theo cấu trúc Sinh viên / Bài tập / Tệp. Dán thông báo từ
+            Posts tiếng Anh theo giờ Việt Nam, mỗi bài một lần.
           </p>
           <button className="primary" onClick={go}>
             Đối chiếu lớp
@@ -219,10 +248,11 @@ export default function Import({ accept }: { accept: (rows: Row[]) => void }) {
             </a>
           )}
           <p>
-            Ưu tiên Submitted (9). Chỉ có Working (6). Chưa thấy tệp để trống.
-            Chỉ đọc tên tệp trong ZIP. Thiếu tệp chưa đủ kết luận không nộp. Mọi
-            cặp sinh viên và bài đều cần đối chiếu với Teams trước khi tính
-            điểm.
+            Ưu tiên Submitted (9). Chỉ có Working (6). Không có tệp ở cả hai
+            (0). Với StudentWork.json chỉ cần chọn một tệp, bỏ qua ô Working
+            riêng. Chỉ đọc tên tệp trong ZIP. Thiếu tệp chưa đủ kết luận không
+            nộp. Mọi cặp sinh viên và bài đều cần đối chiếu với Teams trước khi
+            tính điểm.
           </p>
           <strong style={{ fontSize: 14 }}>{msg}</strong>
           {!!other.length && (

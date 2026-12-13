@@ -45,3 +45,6 @@ Tải JSON, giữ riêng trên máy và chọn trong ô SharePoint ở mục 2 c
 
 ## 2.1 • Điểm theo tệp
 Dùng tiện ích tại Submitted files rồi Working files, tải hai JSON riêng. JSON Submitted v2.0 vẫn dùng được. Chọn đúng hai ô khi đối chiếu. Mỗi cặp sinh viên và bài nhận 9 khi thấy tệp Submitted, 6 nếu chỉ thấy Working. Ô còn lại để trống. Kiểm tra danh sách chưa ghép và tệp mẫu do hệ thống tạo trước khi chốt điểm. Không dùng thời gian Modified để tính điểm.
+
+## 2.2 • Student Work
+Mở thư viện Student Work tại nơi hiển thị Submitted files và Working files. Chọn Đọc cả hai thư mục và tải JSON, giữ popup mở. Tracker chỉ tạo StudentWork.json khi đọc xong cả hai nguồn. Chọn tệp này ở ô StudentWork.json, bỏ qua ô Working riêng. Vẫn hỗ trợ hai tệp cũ. Điểm từng bài là 9 nếu có Submitted, 6 nếu chỉ có Working, 0 nếu đã đọc cả hai mà không thấy tệp khớp. Thiếu nguồn không tự quy thành 0. Chỉ kiểm tra tệp trực tiếp trong thư mục từng bài. Kiểm tra tên chưa ghép và các bài không giao cho cả lớp trước khi sử dụng.

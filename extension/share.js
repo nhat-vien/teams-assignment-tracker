@@ -5,13 +5,15 @@ async function readSubmitted(mode) {
     url.searchParams.get("id") ||
     url.searchParams.get("RootFolder") ||
     decodeURIComponent(url.pathname)
-  ).replace(/\/+$/, "");
+  )
+    .replace(/\/Forms\/[^/]+\.aspx$/i, "")
+    .replace(/\/+$/, "");
   const parts = path.split("/");
   const root = parts.findIndex((p) =>
     ["submitted files", "working files"].includes(p.toLowerCase()),
   );
   if (
-    root < 0 ||
+    (root < 0 && mode !== "both") ||
     !url.hostname.endsWith(".sharepoint.com") ||
     url.protocol !== "https:"
   )
@@ -20,7 +22,7 @@ async function readSubmitted(mode) {
         "Mở Student Work → Submitted files hoặc Working files bằng đường dẫn thư mục SharePoint.",
     };
   const source =
-    parts[root].toLowerCase() === "working files" ? "working" : "submitted";
+    parts[root]?.toLowerCase() === "working files" ? "working" : "submitted";
   const records = [];
   if (mode === "screen") {
     if (parts.length !== root + 3)
@@ -74,7 +76,10 @@ async function readSubmitted(mode) {
     }
     return { source, records, skipped };
   }
-  if (parts.length !== root + 1 || !/^\/(sites|teams)\/[^/]+\//i.test(path))
+  if (
+    (mode !== "both" && parts.length !== root + 1) ||
+    !/^\/(sites|teams)\/[^/]+\//i.test(path)
+  )
     return {
       error:
         "Quay lên đúng thư mục Submitted files hoặc Working files để đọc cả lớp.",
@@ -118,35 +123,57 @@ async function readSubmitted(mode) {
     }
     return result;
   }
-  try {
-    const students = await get(path, "Folders");
-    for (const student of students) {
-      const base = path + "/" + student.Name;
-      const tasks = await get(base, "Folders");
-      for (const task of tasks) {
-        const files = await get(base + "/" + task.Name, "Files");
-        for (const f of files)
-          records.push({
-            path: [student.Name, task.Name, f.Name].join("/"),
-            modified: f.TimeLastModified,
-          });
+  async function scan(folder) {
+    const students = await get(folder, "Folders"),
+      records = [];
+    const queue = students.filter((s) => s.Name !== "Forms").map((s) => s.Name);
+    async function worker() {
+      while (queue.length) {
+        const student = queue.shift();
+        const base = folder + "/" + student;
+        for (const task of await get(base, "Folders")) {
+          const taskPath = base + "/" + task.Name;
+          for (const f of await get(taskPath, "Files")) {
+            records.push({
+              path: [student, task.Name, f.Name].join("/"),
+              modified: f.TimeLastModified,
+            });
+          }
+        }
       }
     }
-    return { source, records, students: students.length };
+    await Promise.all([worker(), worker()]);
+    return { records, students: students.length };
+  }
+  try {
+    if (mode !== "both") return { source, ...(await scan(path)) };
+    const library = root >= 0 ? parts.slice(0, root).join("/") : path;
+    const folders = await get(library, "Folders");
+    const find = (name) =>
+      folders.find((f) => f.Name.toLowerCase() === name)?.Name;
+    const sub = find("submitted files"),
+      work = find("working files");
+    if (!sub || !work)
+      throw Error(
+        "Chưa thấy đủ hai thư mục. Mở Student Work hoặc Submitted files rồi thử lại.",
+      );
+    const submitted = await scan(library + "/" + sub);
+    const working = await scan(library + "/" + work);
+    return { format: "Tracker-SP2", complete: true, submitted, working };
   } catch (e) {
     return { error: e.message };
   }
 }
 function openShare(tabId) {
   document.body.innerHTML =
-    '<h2>SharePoint → Tracker</h2><p>Trong Student Work, mở <b>Submitted files hoặc Working files</b> để đọc tên và giờ sửa tệp của lớp. Chỉ đọc tệp trực tiếp trong thư mục từng bài. Giữ cửa sổ này mở.</p><button id="all">Đọc cả lớp</button> <button id="one">Đọc bài đang mở</button><p id="state" role="status">Đọc một bài chỉ lấy dòng đã tải trên màn hình. Cần múi giờ UTC+7 và định dạng Mỹ.</p><button disabled id="save">Tải danh sách JSON</button><p>Chọn JSON ở mục 2 trong Tracker, cùng danh sách lớp và Teams Posts. Giờ sửa tệp không xác nhận giờ nộp.</p>';
+    '<h2>Student Work → Tracker</h2><p>Mở Student Work nơi có cả Submitted files và Working files. Giữ cửa sổ này mở cho đến khi tải xong.</p><button id="both">Đọc cả hai thư mục và tải JSON</button><p id="state" role="status">Submitted 9 điểm · Chỉ Working 6 điểm · Không có tệp 0 điểm.</p><button disabled id="save">Tải lại JSON</button><details><summary>Đọc riêng để kiểm tra</summary><button id="all">Một thư mục</button> <button id="one">Bài đang mở</button></details>';
   const state = document.querySelector("#state"),
     save = document.querySelector("#save");
   async function read(mode) {
-    save.disabled = true;
-    const buttons = document.querySelectorAll("#all,#one");
+    const buttons = document.querySelectorAll("button");
     buttons.forEach((b) => (b.disabled = true));
-    state.textContent = "Đang đọc… Không đóng cửa sổ tiện ích.";
+    save.onclick = null;
+    state.textContent = "Đang đọc tên và giờ sửa tệp. Giữ cửa sổ mở…";
     try {
       const [{ result: r }] = await chrome.scripting.executeScript({
         target: { tabId },
@@ -154,44 +181,42 @@ function openShare(tabId) {
         args: [mode],
       });
       if (!r || r.error) throw Error(r?.error || "Không đọc được trang.");
-      state.textContent =
-        (r.students != null ? r.students + " thư mục sinh viên. " : "") +
-        r.source +
-        " • " +
-        r.records.length +
-        " tệp." +
-        (r.skipped
-          ? " Bỏ qua " + r.skipped + " dòng chưa rõ tên hoặc giờ."
-          : "");
-      if (!r.records.length) return;
-      save.disabled = false;
+      const both = mode === "both";
+      const data = both
+        ? r
+        : {
+            format: "Tracker-SP1",
+            source: r.source,
+            records: r.records,
+            partial: mode === "screen",
+          };
+      state.textContent = both
+        ? "Submitted: " +
+          r.submitted.records.length +
+          " tệp · Working: " +
+          r.working.records.length +
+          " tệp. Chọn StudentWork.json trong Tracker."
+        : r.source + " • " + r.records.length + " tệp.";
       save.onclick = () => {
         const a = document.createElement("a");
         a.href = URL.createObjectURL(
-          new Blob(
-            [
-              JSON.stringify({
-                format: "Tracker-SP1",
-                source: r.source,
-                records: r.records,
-              }),
-            ],
-            { type: "application/json" },
-          ),
+          new Blob([JSON.stringify(data)], { type: "application/json" }),
         );
-        a.download =
-          r.source === "working"
-            ? "Working-Tracker.json"
-            : "Submitted-Tracker.json";
+        a.download = both ? "StudentWork.json" : r.source + "-Tracker.json";
         a.click();
         setTimeout(() => URL.revokeObjectURL(a.href), 10000);
       };
+      save.disabled = false;
+      save.click();
     } catch (e) {
-      state.textContent = e.message;
+      state.textContent = "Chưa xuất dữ liệu. " + e.message;
     } finally {
-      buttons.forEach((b) => (b.disabled = false));
+      buttons.forEach((b) => {
+        if (b !== save) b.disabled = false;
+      });
     }
   }
+  document.querySelector("#both").onclick = () => read("both");
   document.querySelector("#all").onclick = () => read("class");
   document.querySelector("#one").onclick = () => read("screen");
 }

@@ -19,6 +19,7 @@ export function tint(value: unknown) {
       ["Có tệp", "16785D"],
       ["Submitted", "16785D"],
       ["Working", "A4540A"],
+      ["Không có bài", "BF4056"],
       ["Chưa thấy tệp", "A4540A"],
       ["Sửa sau hạn", "A4540A"],
       ["Sửa trước/bằng hạn", "28669A"],

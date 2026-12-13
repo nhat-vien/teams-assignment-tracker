@@ -119,4 +119,28 @@ assert.deepEqual(
     .map((r) => r[20]),
   [9, 6],
 );
-assert.equal(tables(combine(sample, sample), 8, true)[0][2][20], "");
+assert.equal(tables(combine(sample, sample), 8, true)[0][2][20], 0);
+const emptySource = match(
+  roster,
+  [],
+  new Map([["Bai tap 21/09", example.given]]),
+  "Demo",
+  new Map(),
+  new Map(),
+  true,
+).rows;
+assert.deepEqual(
+  tables(combine(emptySource, emptySource), 8, true)[2][1].slice(-4),
+  [0, 0, 2, 0],
+);
+assert.equal(
+  tables(
+    combine(
+      sample,
+      emptySource.map((r) => ({ ...r, evidence: "Chưa có ZIP" })),
+    ),
+    8,
+    true,
+  )[0][2][20],
+  "",
+);

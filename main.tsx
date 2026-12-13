@@ -453,12 +453,17 @@ function App() {
                 {rows.filter((r) => r.evidence === "Submitted").length} lượt 9
                 điểm · {rows.filter((r) => r.evidence === "Working").length}{" "}
                 lượt 6 điểm ·{" "}
+                {rows.filter((r) => r.evidence === "Không có bài").length} lượt
+                0 điểm ·{" "}
                 {
                   rows.filter(
-                    (r) => !["Submitted", "Working"].includes(r.evidence),
+                    (r) =>
+                      !["Submitted", "Working", "Không có bài"].includes(
+                        r.evidence,
+                      ),
                   ).length
                 }{" "}
-                lượt trống
+                lượt chưa đủ dữ liệu
               </b>{" "}
               · Điểm theo nguồn tệp, độc lập với giờ sửa và hạn nộp. Xem Bảng
               học kỳ.

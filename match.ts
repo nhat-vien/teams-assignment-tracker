@@ -8,6 +8,7 @@ export function match(
   cls: string,
   deadlines = new Map<string, string>(),
   modified = new Map<string, number>(),
+  loaded = files.length > 0,
 ) {
   const people = new Map<string, Set<string>>();
   for (const r of roster)
@@ -65,11 +66,7 @@ export function match(
         sub: NaN,
         raw: "unknown",
         k: 6,
-        evidence: !files.length
-          ? "Chưa có ZIP"
-          : names
-            ? "Có tệp"
-            : "Chưa thấy tệp",
+        evidence: !loaded ? "Chưa có ZIP" : names ? "Có tệp" : "Chưa thấy tệp",
         modified: fmt(latest.get(JSON.stringify([r.id, title]))),
         names: names?.join(" • ").slice(0, 30000) || "",
       });
@@ -91,7 +88,7 @@ export function combine(submitted: Row[], working: Row[]) {
           ? "Thiếu Submitted"
           : w.evidence === "Chưa có ZIP"
             ? "Chờ Working"
-            : "Chưa thấy tệp",
+            : "Không có bài",
     };
   });
 }
