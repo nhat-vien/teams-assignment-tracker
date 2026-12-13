@@ -1,6 +1,9 @@
 <!doctype html>
 <html lang="vi">
   <meta charset="utf-8" /><style>
+    [hidden] {
+      display: none !important;
+    }
     body {
       width: 370px;
       margin: 18px;
@@ -60,44 +63,57 @@
       color: #456;
     }
   </style>
-  <button id="scan">Đọc lại</button>
-  <h2>Teams Posts → Tracker</h2>
+  <h2>Assignments → Ready to grade</h2>
   <p>
-    Mở kênh lớp → <b>Posts</b>. Cuộn đến bài có nút <b>View assignment</b>. Chỉ
-    các thông báo đang được tải trong tab mới được đọc.
+    Đọc danh sách hạn hoặc mở một bài để đọc Name và Status. Chỉ lấy các dòng
+    đang tải.
   </p>
-  <p id="msg" role="status">Đang đọc bài tập…</p>
-  <label for="out"><b>Danh sách sẽ sao chép</b></label>
-  <textarea
-    rows="5"
-    id="out"
-    placeholder="Chưa có bài. Có thể nhập 3 dòng theo mẫu bên dưới."
-  ></textarea>
-  <button id="copy" disabled>Sao chép danh sách bài tập</button>
-  <a
-    target="_blank"
-    rel="noopener"
-    href="https://teams-assignment-tracker.nhatvien.workers.dev/"
-    >Mở Tracker ↗</a
-  >
-  <p>
-    Trong Tracker → <b>Nhập lớp từ Teams và SharePoint</b>, nhấn
-    <b>Ctrl+V</b> vào ô thông báo dưới phần chọn năm.
-  </p>
-  <details>
-    <summary>Nhập tay nếu không đọc được bài</summary>
+  <button id="grades">Đọc trang Assignments</button>
+  <div id="feedback" role="status"></div>
+  <textarea hidden id="preview" rows="5"></textarea
+  ><button id="send" hidden>Sao chép sang mục 3</button>
+  <hr />
+  <details id="postsPanel">
+    <summary>Đọc Teams Posts (cách cũ)</summary>
+    <button id="scan">Đọc lại</button>
+    <h2>Teams Posts → Tracker</h2>
     <p>
-      Nhập vào ô trên theo thứ tự giờ đăng cạnh Assignments (tháng/ngày), tên
-      bài và dòng Due. Ví dụ minh họa
+      Mở kênh lớp → <b>Posts</b>. Cuộn đến bài có nút <b>View assignment</b>.
+      Chỉ các thông báo đang được tải trong tab mới được đọc.
     </p>
-    <pre>
+    <p id="msg" role="status">Đang đọc bài tập…</p>
+    <label for="out"><b>Danh sách sẽ sao chép</b></label>
+    <textarea
+      rows="5"
+      id="out"
+      placeholder="Chưa có bài. Có thể nhập 3 dòng theo mẫu bên dưới."
+    ></textarea>
+    <button id="copy" disabled>Sao chép danh sách bài tập</button>
+    <a
+      target="_blank"
+      rel="noopener"
+      href="https://teams-assignment-tracker.nhatvien.workers.dev/"
+      >Mở Tracker ↗</a
+    >
+    <p>
+      Trong Tracker → <b>Nhập lớp từ Teams và SharePoint</b>, nhấn
+      <b>Ctrl+V</b> vào ô thông báo dưới phần chọn năm.
+    </p>
+    <details>
+      <summary>Nhập tay nếu không đọc được bài</summary>
+      <p>
+        Nhập vào ô trên theo thứ tự giờ đăng cạnh Assignments (tháng/ngày), tên
+        bài và dòng Due. Ví dụ minh họa
+      </p>
+      <pre>
 8/24 8:18 AM
 Bài tập
 Due Aug 24</pre>
-    <small
-      >Mỗi bài cách nhau một dòng trống. Kiểm tra đúng ngày trên Teams. Tracker
-      chỉ ước tính 75 phút cho bài hết hạn cùng ngày.</small
-    >
+      <small
+        >Mỗi bài cách nhau một dòng trống. Kiểm tra đúng ngày trên Teams.
+        Tracker chỉ ước tính 75 phút cho bài hết hạn cùng ngày.</small
+      >
+    </details>
   </details>
   <script src="share.js"></script>
   <script src="popup.js"></script>

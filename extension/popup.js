@@ -100,7 +100,7 @@ const msg = document.querySelector("#msg"),
   area = document.querySelector("#out"),
   copy = document.querySelector("#copy"),
   scan = document.querySelector("#scan"),
-  help = document.querySelector("details");
+  help = document.querySelector("#postsPanel details");
 function update() {
   const blocks = area.value.trim().split(/\n\s*\n/);
   const valid = blocks.every((b) =>
@@ -139,6 +139,7 @@ async function run() {
       target: { tabId: tab.id },
       func: collect,
     });
+    if (r.lines.length) document.querySelector("#postsPanel").open = true;
     const added = r.lines.filter(
       (line) =>
         !area.value
@@ -182,3 +183,80 @@ copy.onclick = async () => {
   }
 };
 run();
+
+function readGrades() {
+  const lines = document.body.innerText
+    .split(/[\n\t]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const dates = [],
+    rows = [];
+  let group = "";
+  lines.forEach((line, i) => {
+    if (
+      /^(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]* +\d{1,2}(st|nd|rd|th)?(,? +\d{4})?( *(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday))?$/i.test(
+        line,
+      )
+    )
+      group = line;
+    if (group && i && /^Due at \d{1,2}:\d\d *[AP]M$/i.test(line))
+      dates.push(group, lines[i - 1], line);
+    if (
+      i &&
+      /^(Not turned in|Viewed|Turned in late|Turned in|Late|Excused|Reassigned)$/i.test(
+        line,
+      )
+    )
+      rows.push(lines[i - 1] + "\t" + line);
+  });
+  return rows.length
+    ? { kind: "Name và Status", data: rows }
+    : { kind: "hạn nộp", data: dates };
+}
+const grades = document.querySelector("#grades"),
+  preview = document.querySelector("#preview"),
+  send = document.querySelector("#send"),
+  feedback = document.querySelector("#feedback");
+grades.onclick = async () => {
+  preview.hidden = send.hidden = true;
+  feedback.textContent = "Đang đọc…";
+  try {
+    const [tab] = await chrome.tabs.query({
+      active: true,
+      currentWindow: true,
+    });
+    if (
+      ![
+        "https://teams.microsoft.com",
+        "https://teams.cloud.microsoft",
+      ].includes(new URL(tab.url).origin)
+    )
+      throw Error();
+    const results = await chrome.scripting.executeScript({
+      target: { tabId: tab.id, allFrames: true },
+      func: readGrades,
+    });
+    const found = results.map((x) => x.result).filter((r) => r?.data?.length);
+    if (found.length !== 1) throw Error();
+    const r = found[0];
+    preview.value = r.data.join("\n");
+    preview.hidden = send.hidden = false;
+    feedback.textContent =
+      "Kiểm tra " +
+      r.kind +
+      " rồi dán vào Tracker → mục 3 → " +
+      (r.kind === "hạn nộp" ? "ô dưới năm." : "tên bài tương ứng.");
+  } catch {
+    feedback.textContent =
+      "Chưa đọc được. Trên Teams Web, bôi chọn danh sách từ ngày đến giờ hạn hoặc hai cột Name và Status, nhấn Ctrl+C và dán vào mục 3 của Tracker.";
+  }
+};
+send.onclick = async () => {
+  preview.select();
+  try {
+    await navigator.clipboard.writeText(preview.value);
+    feedback.textContent = "Đã sao chép. Nhấn Ctrl+V ở mục 3 trong Tracker.";
+  } catch {
+    feedback.textContent = "Nhấn Ctrl+C để chép phần đã chọn.";
+  }
+};

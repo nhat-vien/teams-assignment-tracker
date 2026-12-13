@@ -192,3 +192,50 @@ assert.equal(
   shareContext.shareFileName("A", "submitted"),
   "A_submitted-Tracker.json",
 );
+import { applyReady, readyDates } from "./ready.ts";
+const sampleReady =
+  "Sep 16th Wednesday\nBai tap 16/09\nDue at 11:40 AM\nSep 9th\nWednesday\nBài tập\nDue at 12:10 PM";
+assert.equal(
+  readyDates(sampleReady, 2026)("Bài tập"),
+  date("09/09/2026 12:10"),
+);
+const readyRows = ["A", "B", "C", "D"].map((name) => ({
+  name: "Nguyễn " + name,
+  title: "Bai tap 16_09",
+  k: 6,
+  sub: NaN,
+}));
+assert.equal(
+  applyReady(readyRows, sampleReady, 2026, {
+    "Bai tap 16_09":
+      "Nguyễn, A\tViewed\nNguyễn B\nTurned in\nNguyễn C\tTurned in late\nNguyễn D\tNot turned in",
+  }).count,
+  4,
+);
+assert.equal(readyRows[0].due, date("16/09/2026 11:40"));
+assert.deepEqual(
+  readyRows.map((r) => r.k),
+  [
+    Date.now() > readyRows[0].due ? 2 : 3,
+    6,
+    1,
+    Date.now() > readyRows[0].due ? 2 : 3,
+  ],
+);
+const popupSource = (await import("node:fs")).readFileSync(
+  "extension/popup.js",
+  "utf8",
+);
+const scanGrades = (innerText) =>
+  Function(
+    "document",
+    popupSource.slice(
+      popupSource.indexOf("function readGrades()"),
+      popupSource.indexOf("const grades ="),
+    ) + "return readGrades()",
+  )({ body: { innerText } });
+assert.equal(scanGrades(sampleReady).data.length, 6);
+assert.equal(
+  scanGrades("Nguyễn, A\nNot turned in\nNguyễn B\tTurned in").data.length,
+  2,
+);

@@ -1,3 +1,5 @@
+import { readyDates, applyReady } from "./ready.ts";
+import { fmt } from "./core.ts";
 import React, { useState } from "react";
 import JSZip from "jszip";
 import { posts, type Row } from "./core.ts";
@@ -22,8 +24,13 @@ export default function Import({
   const [folders, setFolders] = useState<string[]>([]),
     [omit, exclude] = useState<string[]>([]),
     [direct, mode] = useState(true);
+  const [ready, setReady] = useState(""),
+    [statuses, setStatuses] = useState<Record<string, string>>({});
+  const dueFor = readyDates(ready, year);
   async function chooseArchive(f: File) {
     zip(f);
+    setReady("");
+    setStatuses({});
     setFolders([]);
     exclude([]);
     note("");
@@ -190,10 +197,20 @@ export default function Import({
         (path) => !direct || !omit.includes(path.split("/")[1]),
       );
       const rows = combine(first.rows, second.rows);
+      const report = direct ? applyReady(rows, ready, year, statuses) : null;
       accept(rows, roster, other.length);
       warn(other);
       note(
-        people.length +
+        (report && (ready || Object.keys(statuses).length)
+          ? "Teams ghép được " +
+            report.count +
+            "/" +
+            rows.length +
+            " trạng thái, bỏ qua " +
+            report.skipped +
+            " dòng chưa rõ. "
+          : "") +
+          people.length +
           " sinh viên • " +
           times.size +
           " bài • " +
@@ -351,6 +368,61 @@ export default function Import({
                   {f}
                 </label>
               ))}
+              {!!folders.length && (
+                <details>
+                  <summary>3. Teams → Ready to grade (tùy chọn)</summary>
+                  <p>
+                    Chọn đúng lớp trên Teams Web. Dùng tiện ích 2.4 hoặc sao
+                    chép từ tiêu đề ngày đến giờ hạn. Kiểm tra năm và múi giờ
+                    Việt Nam.
+                  </p>
+                  <label>
+                    Năm hạn nộp
+                    <input
+                      type="number"
+                      min="2000"
+                      max="2100"
+                      value={year}
+                      onChange={(e) => y(+e.target.value)}
+                    />
+                  </label>
+                  <textarea
+                    rows={5}
+                    style={{ width: "100%" }}
+                    placeholder={
+                      "Sep 16th Wednesday\nBai tap 16/09\nDue at 11:40 AM"
+                    }
+                    value={ready}
+                    onChange={(e) => setReady(e.target.value)}
+                  />
+                  <p>
+                    Mở từng bài bên dưới để dán hai cột Name và Status của đúng
+                    bài. Turned in chưa có giờ sẽ thuộc nhóm Cần kiểm tra. Điểm
+                    9/6/0 vẫn theo tệp.
+                  </p>
+                  {[...times.keys()].map((f) => (
+                    <details key={f}>
+                      <summary>
+                        {f} · {fmt(dueFor(f)) || "Chưa ghép được hạn"}{" "}
+                        {Object.hasOwn(statuses, f) && statuses[f]
+                          ? " · Đã nhập"
+                          : ""}
+                      </summary>
+                      <textarea
+                        rows={4}
+                        style={{ width: "100%" }}
+                        placeholder={
+                          "Nguyễn Văn, An\tTurned in\nTrần Minh, Bình\tViewed"
+                        }
+                        value={Object.hasOwn(statuses, f) ? statuses[f] : ""}
+                        onChange={(e) =>
+                          setStatuses({ ...statuses, [f]: e.target.value })
+                        }
+                      />
+                    </details>
+                  ))}
+                </details>
+              )}
             </div>
           )}
           <button className="primary" onClick={go}>
