@@ -62,6 +62,34 @@
     small {
       color: #456;
     }
+    .batch-panel {
+      margin: 18px 0 14px;
+      padding-top: 16px;
+      border-top: 1px solid #dce5eb;
+    }
+    .batch-panel label {
+      display: block;
+      font-weight: 600;
+    }
+    #groupName {
+      display: block;
+      box-sizing: border-box;
+      width: 100%;
+      margin: 8px 0 14px;
+      padding: 10px 12px;
+      font: inherit;
+      border: 1px solid #97aeba;
+      border-radius: 7px;
+    }
+    #groupName:focus {
+      outline: 2px solid #116a55;
+      outline-offset: 2px;
+    }
+    #grades,
+    #batch {
+      width: 100%;
+      padding: 11px;
+    }
   </style>
   <h2>Assignments → Ready to grade</h2>
   <p>
@@ -69,11 +97,11 @@
     đang tải.
   </p>
   <button id="grades">Quét và cuộn danh sách</button>
-  <p>
-    <input id="groupName" placeholder="Tên lớp và học kỳ" /><button id="batch">
-      Quét nhiều bài → JSON (thử nghiệm)
-    </button>
-  </p>
+  <div class="batch-panel">
+    <label for="groupName">Tên lớp và học kỳ</label>
+    <input id="groupName" placeholder="Ví dụ Chuyên đề 5 · Nhóm 38 · HK1" />
+    <button id="batch">Quét nhiều bài → JSON (thử nghiệm)</button>
+  </div>
   <div id="feedback" role="status"></div>
   <button hidden id="grant"></button>
   <textarea hidden id="preview" rows="5"></textarea
