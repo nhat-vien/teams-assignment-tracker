@@ -26,6 +26,8 @@ export type Row = {
   modified?: string;
   delayMinutes?: number;
   proxy?: boolean;
+  missingTeams?: boolean;
+  draftScore?: number;
   origin?: string;
   cutoff?: number;
 };
@@ -375,7 +377,7 @@ export function posts(
   return found;
 }
 
-export const tiers = [9, 7, 5, 3, 2, 0, ""] as const;
+export const tiers = [9, 7, 6, 5, 3, 2, 0, ""] as const;
 export const scale = (minutes: number) =>
   minutes > 120
     ? 2
@@ -386,6 +388,18 @@ export const scale = (minutes: number) =>
         : minutes > 30
           ? 7
           : 9;
+export function draft(r: Row) {
+  return (
+    r.evidence === "Working" &&
+    !r.missingTeams &&
+    ["unknown", "", "viewed", "not turned in"].includes(
+      (r.raw || "").toLowerCase(),
+    ) &&
+    !Number.isFinite(r.sub) &&
+    ![0, 1, 3, 4, 5].includes(r.k) &&
+    !(r.due > Date.now())
+  );
+}
 export function grade(r?: Row): {
   score: number | "";
   source: string;
@@ -393,6 +407,12 @@ export function grade(r?: Row): {
 } {
   const missing = { score: "" as const, source: "Cần xác minh" };
   if (!r) return missing;
+  if (r.missingTeams) return { score: "", source: "Thiếu dòng Teams" };
+  if (draft(r))
+    return {
+      score: r.draftScore === 6 || r.draftScore === 0 ? r.draftScore : "",
+      source: "Có tệp nháp · chưa Turn in",
+    };
   const timed = (minutes: number, source: string) => ({
     score: scale(minutes),
     source,

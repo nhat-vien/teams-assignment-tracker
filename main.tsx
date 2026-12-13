@@ -6,6 +6,7 @@ import {
   resolveDeadline,
   points,
   tiers,
+  draft,
   posts,
   type Rule,
   day,
@@ -34,6 +35,7 @@ function App() {
     [end, to] = useState(""),
     [by, field] = useState("due"),
     [k, filter] = useState(-1);
+  const [drafts, setDrafts] = useState<Record<string, number>>({});
   const [proxy, useProxy] = useState(false),
     [delays, setDelays] = useState<Record<string, number>>({}),
     [code, extract] = useState(false);
@@ -53,6 +55,7 @@ function App() {
   function show(a: Row[], s: string) {
     useProxy(false);
     setDelays({});
+    setDrafts({});
     setTemplate(undefined);
     set(a);
     choose(a[0]?.cls || "");
@@ -137,6 +140,7 @@ function App() {
     .map((r) => ({
       ...resolveDeadline(r, rule),
       proxy,
+      draftScore: drafts[rowKey(r)],
       delayMinutes: delays[rowKey(r)],
     }));
   const pending = [
@@ -528,10 +532,23 @@ function App() {
             </b>
             <p>
               Đến 30 phút 9đ · trên 30 phút 7đ · trên 60 phút 5đ · trên 100 phút
-              3đ · trên 120 phút 2đ. Working hoặc không có tệp sau hạn tính 0.
-              Turned in mặc định 9 nếu không có báo trễ. Nhập phút trễ ở bảng
-              Bài nộp để xác nhận hoặc sửa điểm, nhập 0 nếu đúng hạn.
+              3đ · trên 120 phút 2đ. Chỉ có Working, hãy mở tệp kiểm tra rồi
+              chọn 6 hoặc 0 điểm ở bảng Bài nộp. Turned in mặc định 9 nếu không
+              có báo trễ. Nhập phút trễ ở bảng Bài nộp để xác nhận hoặc sửa
+              điểm, nhập 0 nếu đúng hạn.
             </p>
+            {hasFiles && (
+              <p>
+                <b>
+                  {resolved.filter((r) => r.missingTeams).length} dòng thiếu
+                  Teams ·{" "}
+                  {resolved.filter((r) => draft(r) && points(r) === "").length}{" "}
+                  tệp nháp cần chấm.
+                </b>{" "}
+                Nếu thiếu dòng, quét lại rồi dán bổ sung vào đúng bài trước khi
+                xuất DUT.
+              </p>
+            )}
             {hasFiles && (
               <label>
                 <input
@@ -609,7 +626,29 @@ function App() {
                         const c = color ? "#" + color : "";
                         return (
                           <td key={i}>
-                            {tab === 0 && i === 22 ? (
+                            {tab === 0 &&
+                            i === 22 &&
+                            selected[j].missingTeams ? (
+                              "Quét lại"
+                            ) : tab === 0 && i === 20 && draft(selected[j]) ? (
+                              <select
+                                aria-label={"Điểm nháp " + r[1]}
+                                value={selected[j].draftScore ?? ""}
+                                onChange={(e) => {
+                                  const next = { ...drafts };
+                                  const key = rowKey(selected[j]);
+                                  if (e.target.value === "") delete next[key];
+                                  else next[key] = +e.target.value;
+                                  setDrafts(next);
+                                }}
+                              >
+                                <option value="">Xem nháp</option>
+                                <option value="6">6 điểm</option>
+                                <option value="0">0 điểm</option>
+                              </select>
+                            ) : tab === 0 && i === 22 && draft(selected[j]) ? (
+                              "—"
+                            ) : tab === 0 && i === 22 ? (
                               <>
                                 <div>
                                   {r[i] === "" ? "—" : Number(r[i]).toFixed(2)}

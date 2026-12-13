@@ -65,10 +65,15 @@
   </style>
   <h2>Assignments → Ready to grade</h2>
   <p>
-    Đọc danh sách hạn hoặc mở một bài để đọc Name và Status. Chỉ lấy các dòng
+    Đọc danh sách hạn hoặc mở một bài để đọc Name và Status. Đối chiếu các dòng
     đang tải.
   </p>
-  <button id="grades">Đọc trang Assignments</button>
+  <button id="grades">Quét và cuộn danh sách</button>
+  <p>
+    <input id="groupName" placeholder="Tên lớp và học kỳ" /><button id="batch">
+      Quét nhiều bài → JSON (thử nghiệm)
+    </button>
+  </p>
   <div id="feedback" role="status"></div>
   <button hidden id="grant"></button>
   <textarea hidden id="preview" rows="5"></textarea

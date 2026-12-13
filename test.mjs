@@ -117,7 +117,7 @@ assert.deepEqual(
   tables(scores, 8, true)[0]
     .slice(1)
     .map((r) => r[20]),
-  ["", 0],
+  ["", ""],
 );
 assert.equal(tables(combine(sample, sample), 8, true)[0][2][20], 0);
 const emptySource = match(
@@ -290,7 +290,9 @@ for (const [duration, minutes, expected] of [
   const group = ["A", "B"].map((n) => ({
     title: "Test",
     name: "Test " + n,
-    user:n,id:n,aid:"test",
+    user: n,
+    id: n,
+    aid: "test",
     k: 6,
     sub: NaN,
   }));
@@ -304,3 +306,21 @@ for (const [duration, minutes, expected] of [
   assert.equal(points(group[1]), 9);
   assert.equal(tables(group, 0, true)[0][1][20], expected);
 }
+const hybrid = ["A", "B", "C", "D"].map((name) => ({
+  name,
+  title: "Demo",
+  raw: "unknown",
+  evidence: "Working",
+  k: 6,
+  sub: NaN,
+}));
+applyReady(hybrid, "Sep 16\nDemo\nDue at 11:40 AM", 2020, {
+  Demo: "A\tViewed\nB\tNot turned in\nC\tTurned in 11 hours late",
+});
+assert.deepEqual(hybrid.map(points), ["", "", 2, ""]);
+assert.equal(points({ ...hybrid[0], draftScore: 6 }), 6);
+assert.equal(points({ ...hybrid[1], draftScore: 0 }), 0);
+assert.equal(points({ ...hybrid[2], draftScore: 6 }), 2);
+assert.equal(points({ ...hybrid[3], evidence: "Không có bài" }), "");
+assert.equal(points({ ...hybrid[0], evidence: "Không có bài" }), 0);
+assert.equal(points({ ...hybrid[1], evidence: "Submitted" }), "");

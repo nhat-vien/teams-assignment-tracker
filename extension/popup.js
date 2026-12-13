@@ -270,10 +270,110 @@ function readGrades() {
       options.push(parse(parts.join("\n")));
     }
   }
-  return {
+  const initial = {
     ...options.sort((a, b) => b.data.length - a.data.length)[0],
     frames,
   };
+  if (!arguments[0] || !initial.data.length) return initial;
+  return (async () => {
+    const roster = initial.kind === "Name và Status";
+    const expected = roster
+      ? Number(
+          document.body.innerText.match(/To return\s*\((\d+)\)/i)?.[1] || 0,
+        )
+      : 0;
+    const markers = roster
+      ? /^(?:not turned in|turned in(?: .+ late)?|viewed|late|excused|reassigned)$/i
+      : /^Due at /i;
+    const containers = new Map();
+    for (const root of roots) {
+      const walker = document.createTreeWalker(root, 4);
+      while (walker.nextNode()) {
+        if (!markers.test(walker.currentNode.data.trim())) continue;
+        let el = walker.currentNode.parentElement;
+        while (el) {
+          if (
+            el.clientHeight > 0 &&
+            el.scrollHeight > el.clientHeight + 2 &&
+            (el === document.scrollingElement ||
+              /auto|scroll|overlay/.test(getComputedStyle(el).overflowY))
+          ) {
+            containers.set(el, (containers.get(el) || 0) + 1);
+            break;
+          }
+          el = el.parentElement || el.getRootNode().host;
+        }
+      }
+    }
+    const box = [...containers].sort((a, b) => b[1] - a[1])[0]?.[0];
+    const seen = new Map(),
+      ambiguous = new Set();
+    function add(result) {
+      if (result.kind !== initial.kind) return;
+      const step = roster ? 1 : 3;
+      const local = new Set();
+      for (let i = 0; i < result.data.length; i += step) {
+        const chunk = result.data.slice(i, i + step);
+        const key = (roster ? chunk[0].split("\t")[0] : chunk.join("\n"))
+          .normalize("NFC")
+          .toLowerCase();
+        if (
+          roster &&
+          (local.has(key) || (seen.has(key) && seen.get(key)[0] !== chunk[0]))
+        )
+          ambiguous.add(key);
+        local.add(key);
+        seen.set(key, chunk);
+      }
+    }
+    add(initial);
+    let bottom = false;
+    if (box) {
+      const old = box.scrollTop;
+      const start = location.href;
+      const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+      try {
+        box.scrollTop = 0;
+        let stable = 0;
+        for (let i = 0; i < 140; i++) {
+          await wait(stable ? 480 : 280);
+          if (location.href !== start || !box.isConnected)
+            throw Error("Trang đã đổi trong lúc quét.");
+          const before = seen.size;
+          add(readGrades());
+          if (box.scrollTop + box.clientHeight >= box.scrollHeight - 2) {
+            stable = before === seen.size ? stable + 1 : 0;
+            if (stable >= 3) {
+              bottom = true;
+              break;
+            }
+          } else {
+            stable = 0;
+            box.scrollTop += Math.max(1, Math.floor(box.clientHeight * 0.55));
+          }
+        }
+      } finally {
+        box.scrollTop = old;
+      }
+    }
+    for (const key of ambiguous) seen.delete(key);
+    const warning = [
+      box
+        ? bottom
+          ? "Đã cuộn tới cuối."
+          : "Quét chưa tới cuối."
+        : "Chỉ đọc được các dòng đang tải.",
+      expected ? "Teams hiển thị To return (" + expected + ")." : "",
+      expected && seen.size !== expected ? "Số lượng chưa khớp." : "",
+      ambiguous.size
+        ? "Đã loại " + ambiguous.size + " tên trùng hoặc xung đột."
+        : "",
+      roster ? "Đối chiếu sĩ số với Excel DUT." : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+    return { ...initial, data: [...seen.values()].flat(), warning };
+  })();
 }
 const grades = document.querySelector("#grades"),
   preview = document.querySelector("#preview"),
@@ -292,7 +392,7 @@ grant.onclick = async () => {
 };
 grades.onclick = async () => {
   grant.hidden = preview.hidden = send.hidden = true;
-  feedback.textContent = "Đang đọc…";
+  feedback.textContent = "Đang quét và cuộn danh sách. Giữ cửa sổ tiện ích mở…";
   try {
     const [tab] = await chrome.tabs.query({
       active: true,
@@ -310,6 +410,7 @@ grades.onclick = async () => {
       chrome.scripting.executeScript({
         target: { tabId: tab.id, allFrames },
         func: readGrades,
+        args: [allFrames],
       });
     const main = await scan(false);
     let results = main,
@@ -359,7 +460,9 @@ grades.onclick = async () => {
       r.data.length / (r.kind === "hạn nộp" ? 3 : 1) +
       " dòng " +
       r.kind +
-      ". Kiểm tra rồi dán vào mục 3 → " +
+      ". " +
+      (r.warning || reason) +
+      " Kiểm tra rồi dán vào mục 3 → " +
       (r.kind === "hạn nộp" ? "ô dưới năm." : "tên bài tương ứng.");
   } catch (e) {
     feedback.textContent = e.message;
@@ -372,5 +475,138 @@ send.onclick = async () => {
     feedback.textContent = "Đã sao chép. Nhấn Ctrl+V ở mục 3 trong Tracker.";
   } catch {
     feedback.textContent = "Nhấn Ctrl+C để chép phần đã chọn.";
+  }
+};
+
+// Only open an unambiguous assignment card or the Assignments back control.
+function moveGrade(title) {
+  const clean = (s) => s?.replace(/\s+/g, " ").trim();
+  const controls = Array.from(
+    document.querySelectorAll("button,[role=button],a[href],[role=link]"),
+  ).filter((el) => el.getClientRects().length && !el.disabled);
+  const targets = controls.filter((el) => {
+    if (!title)
+      return /^back(?: to assignments| to ready to grade)?$/i.test(
+        clean(el.getAttribute("aria-label") || el.innerText),
+      );
+    if (
+      el.tagName === "A" &&
+      (el.target === "_blank" || new URL(el.href).origin !== location.origin)
+    )
+      return false;
+    const parts = el.innerText.split(/\n/).map(clean);
+    return (
+      parts.includes(title) &&
+      parts.filter((v) => /^Due at /i.test(v)).length === 1
+    );
+  });
+  if (targets.length !== 1) return false;
+  targets[0].click();
+  return true;
+}
+const batch = document.querySelector("#batch");
+batch.onclick = async () => {
+  batch.disabled = grades.disabled = true;
+  preview.hidden = send.hidden = true;
+  const tasks = [];
+  let error = "";
+  const group = document.querySelector("#groupName").value.trim();
+  try {
+    if (!group) throw Error("Điền tên lớp và học kỳ để đặt tên tệp.");
+    const [tab] = await chrome.tabs.query({
+      active: true,
+      currentWindow: true,
+    });
+    if (
+      !tab.url ||
+      ![
+        "https://teams.microsoft.com",
+        "https://teams.cloud.microsoft",
+      ].includes(new URL(tab.url).origin)
+    )
+      throw Error("Mở trang Ready to grade trên Teams.");
+    feedback.textContent = "Đang tìm bài. Giữ cửa sổ này mở.";
+    const results = await chrome.scripting.executeScript({
+      target: { tabId: tab.id, allFrames: true },
+      func: readGrades,
+      args: [true],
+    });
+    const lists = results.filter(
+      (r) => r.result?.kind === "hạn nộp" && r.result.data.length,
+    );
+    if (lists.length !== 1)
+      throw Error(
+        "Mở một lớp ở Ready to grade rồi bấm Quét và cuộn danh sách để kiểm tra quyền.",
+      );
+    const {
+      frameId,
+      result: { data },
+    } = lists[0];
+    const call = async (func, ...args) =>
+      (
+        await chrome.scripting.executeScript({
+          target: { tabId: tab.id, frameIds: [frameId] },
+          func,
+          args,
+        })
+      )[0]?.result;
+    const waitFor = async (kind) => {
+      for (let i = 0; i < 18; i++) {
+        await new Promise((r) => setTimeout(r, 400));
+        const r = await call(readGrades, false);
+        if (r?.kind === kind && r.data.length) return;
+      }
+      throw Error("Trang chưa tải xong. Quét riêng bài còn thiếu.");
+    };
+    const titles = data.filter((_, i) => i % 3 === 1);
+    if (new Set(titles).size !== titles.length)
+      throw Error("Tên bài trùng. Hãy quét riêng từng bài.");
+    for (let i = 0; i < titles.length; i++) {
+      const title = titles[i];
+      feedback.textContent =
+        "Đang đọc " + (i + 1) + "/" + titles.length + " · " + title;
+      if (!(await call(moveGrade, title)))
+        throw Error(
+          "Không xác định được thẻ " + title + ". Mở bài và quét riêng.",
+        );
+      await waitFor("Name và Status");
+      const r = await call(readGrades, true);
+      if (!r?.data.length || r.kind !== "Name và Status")
+        throw Error("Chưa đọc được " + title);
+      tasks.push({
+        title,
+        deadline: data.slice(i * 3, i * 3 + 3).join("\n"),
+        rows: r.data,
+        warning: r.warning,
+      });
+      if (!(await call(moveGrade, ""))) {
+        if (i + 1 < titles.length)
+          throw Error("Không thấy nút Back. Quét riêng các bài còn lại.");
+        break;
+      }
+      await waitFor("hạn nộp");
+    }
+  } catch (e) {
+    error = e.message;
+  } finally {
+    if (tasks.length) {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(
+        new Blob([JSON.stringify({ format: "Tracker-Teams1", group, tasks })], {
+          type: "application/json",
+        }),
+      );
+      a.download =
+        group.replace(/[^\p{L}\d_-]+/gu, "_").slice(0, 95) + "_Teams.json";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    }
+    feedback.textContent =
+      (tasks.length
+        ? "Đã xuất " +
+          tasks.length +
+          " bài. Nhập vào mục 3 và đối chiếu sĩ số. "
+        : "") + error;
+    batch.disabled = grades.disabled = false;
   }
 };

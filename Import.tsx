@@ -28,8 +28,77 @@ export default function Import({
     [statuses, setStatuses] = useState<Record<string, string>>({});
   const [manual, setManual] = useState<Record<string, string>>({});
   const dueFor = readyDates(ready, year);
+  async function importBatch(file: File) {
+    if (!file) return;
+    wait(true);
+    try {
+      if (file.size > 15000000) throw Error("Tệp quá lớn.");
+      const input = JSON.parse(await file.text());
+      if (
+        input.format !== "Tracker-Teams1" ||
+        !Array.isArray(input.tasks) ||
+        !input.tasks.length
+      )
+        throw Error("Cần tệp _Teams.json từ tiện ích 2.6.");
+      const key = (s: string) =>
+        s.normalize("NFC").replaceAll("/", "_").trim().toLowerCase();
+      const next = new Map<string, string>(),
+        blocks = [];
+      const warnings = [];
+      for (const t of input.tasks) {
+        const matched = folders.filter((f) => key(f) === key(t.title));
+        if (matched.length !== 1 || next.has(matched[0]))
+          throw Error(
+            "Không khớp duy nhất bài " +
+              t.title +
+              ". Kiểm tra lớp trước khi nhập.",
+          );
+        if (
+          !Array.isArray(t.rows) ||
+          !t.rows.length ||
+          typeof t.deadline !== "string"
+        )
+          throw Error("Thiếu dữ liệu bài " + t.title);
+        next.set(matched[0], t.rows.join("\n"));
+        blocks.push(t.deadline);
+        warnings.push(
+          t.title + " · " + t.rows.length + " dòng · " + (t.warning || ""),
+        );
+      }
+      if (
+        !confirm(
+          "Nhập " +
+            input.group +
+            " vào " +
+            cls +
+            "? Thay các trạng thái Teams đã dán và chỉ chọn " +
+            next.size +
+            " bài khớp.",
+        )
+      )
+        return;
+      setStatuses(Object.fromEntries(next));
+      setReady(blocks.join("\n"));
+      setManual({});
+      exclude(folders.filter((f) => !next.has(f)));
+      note(
+        "Đã nhập " +
+          next.size +
+          "/" +
+          folders.length +
+          " bài từ Teams. Các bài thiếu đã bỏ chọn. Kiểm tra năm và sĩ số trước khi đối chiếu.",
+      );
+      setWarnings(warnings);
+    } catch (e) {
+      note(e.message);
+    } finally {
+      wait(false);
+    }
+  }
+  const [warnings, setWarnings] = useState<string[]>([]);
   async function chooseArchive(f: File) {
     zip(f);
+    setWarnings([]);
     setReady("");
     setManual({});
     setStatuses({});
@@ -382,8 +451,22 @@ export default function Import({
               {!!folders.length && (
                 <details>
                   <summary>3. Teams → Ready to grade (tùy chọn)</summary>
+                  <label>
+                    Nhập nhiều bài từ _Teams.json
+                    <input
+                      type="file"
+                      accept=".json"
+                      onChange={(e) => {
+                        importBatch(e.target.files[0]);
+                        e.target.value = "";
+                      }}
+                    />
+                  </label>
+                  {warnings.map((w, i) => (
+                    <p key={i}>{w}</p>
+                  ))}
                   <p>
-                    Chọn đúng lớp trên Teams Web. Dùng tiện ích 2.5.1 hoặc sao
+                    Chọn đúng lớp trên Teams Web. Dùng tiện ích 2.6 hoặc sao
                     chép từ tiêu đề ngày đến giờ hạn. Kiểm tra năm và múi giờ
                     Việt Nam.
                   </p>
@@ -456,11 +539,10 @@ export default function Import({
             </a>
           )}
           <p>
-            Chấm theo phút trễ. Chỉ có Working hoặc không có tệp ở cả hai (0).
-            Với StudentWork.json chỉ cần chọn một tệp, bỏ qua ô Working riêng.
-            Chỉ đọc tên tệp trong ZIP. Thiếu tệp chưa đủ kết luận không nộp. Mọi
-            cặp sinh viên và bài đều cần đối chiếu với Teams trước khi tính
-            điểm.
+            Chấm theo phút trễ. Tệp Working cần kiểm tra trước khi cho điểm. Với
+            StudentWork.json chỉ cần chọn một tệp, bỏ qua ô Working riêng. Chỉ
+            đọc tên tệp trong ZIP. Thiếu tệp chưa đủ kết luận không nộp. Mọi cặp
+            sinh viên và bài đều cần đối chiếu với Teams trước khi tính điểm.
           </p>
           <strong style={{ fontSize: 14 }}>{msg}</strong>
           {!!other.length && (

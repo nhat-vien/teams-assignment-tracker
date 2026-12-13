@@ -72,6 +72,7 @@ export function applyReady(
     skipped = 0;
   for (const [title, body] of Object.entries(byTitle)) {
     if (!body.trim() || !rows.some((r) => r.title === title)) continue;
+    for (const r of rows) if (r.title === title) r.missingTeams = true;
     const found = new Map<Row, string>();
     const lines = body
       .split(/[\t\n]+/)
@@ -102,6 +103,7 @@ export function applyReady(
         skipped++;
         continue;
       }
+      r.missingTeams = false;
       r.raw = s;
       r.k = status(/^viewed$/i.test(s) ? "not turned in" : s, r.due, NaN);
       count++;
