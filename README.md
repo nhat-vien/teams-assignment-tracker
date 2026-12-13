@@ -22,3 +22,9 @@ Node 24, chạy `npm ci`, `npm test`, `npm run dev`. Build bằng `npm run build
 - Nhập trang đầu của XLSX hoặc CSV dạng mỗi hàng một lượt giao. Dùng Xuất Excel ở chế độ mẫu để xem tiêu đề. Hỗ trợ các tên cột như Student Name, Email, Assignment, Due Date, Submitted Date, Status. Nếu không có cột bài, ứng dụng hỏi tên chung. Bảng điểm dạng nhiều bài ngang cần chuyển về dạng từng dòng. Không suy ra người không nộp từ hàng bị thiếu.
 - Thời gian dùng dd/mm/yyyy HH:mm:ss hoặc ISO có múi giờ. Nên cung cấp cả giờ và phút. Cột Phân loại theo nhãn ứng dụng được ưu tiên. Để tự tính, bỏ nhãn và giữ hai mốc giờ. Ghi working cho trường hợp chưa nộp, excused khi miễn. Thiếu căn cứ sẽ ghi Cần kiểm tra. Tệp nhập là ảnh chụp trạng thái tại lúc xuất.
 - Excel có Chi tiết, Theo sinh viên và Theo bài. Điểm tham khảo chỉ xét đúng giờ, trễ, không nộp. Bộ lọc ngày nộp loại các hàng thiếu giờ nộp nên dùng hạn nộp để thống kê toàn lớp.
+
+## Hạn nộp ước tính
+
+Nhập Excel/CSV có tên sinh viên, tên bài và thời gian nộp hoặc trạng thái. Với bài có hạn chỉ ghi ngày, dùng cột Ngày giao có giờ Việt Nam để tính thêm 75 phút khi hai ngày trùng nhau. Nếu thiếu giờ giao, mở Ghép giờ giao từ Teams Posts và dán văn bản sao chép từ kênh (mẫu tiếng Anh, tháng/ngày, giờ AM/PM). Chọn đúng năm. Chỉ ghép theo tên duy nhất trong lớp và ngày trùng khớp. Khi thiếu cả hạn lẫn giờ giao, có thể lấy cả hai từ thông báo cùng ngày. Thời điểm đăng chỉ là đại diện cho giờ giao.
+
+Trong mục Hạn nộp, điều chỉnh thời lượng, gia hạn và mốc thủ công theo bài. Cấu hình lưu tại trình duyệt theo nguồn và tên lớp, dùng tên lớp riêng cho mỗi học kỳ. Hạn có giờ trong tệp hoặc Teams được giữ nguyên. Thời gian ước tính vượt ngày hoặc thiếu dữ liệu cần kiểm tra. Nhãn trạng thái đã cung cấp được ưu tiên. Khi đổi hạn, dùng thời điểm nộp và trạng thái thô submitted hoặc working để tính lại. Không suy ra thời điểm nộp từ ngày sửa file. Xác minh các kết quả ước tính trước khi dùng điểm.

@@ -1,6 +1,6 @@
 import Excel from "exceljs";
 import Papa from "papaparse";
-import { date, status, labels, type Row } from "./core.ts";
+import { day, date, status, labels, type Row } from "./core.ts";
 export const colors = [
   "16785D",
   "AE610B",
@@ -70,7 +70,11 @@ export async function read(file: File): Promise<Row[]> {
       lines.push(
         Array.from({ length: r.cellCount }, (_, i) => {
           const c = r.getCell(i + 1);
-          return c.value instanceof Date ? c.value : c.text;
+          return c.value instanceof Date
+            ? /h|s/i.test(c.numFmt) || +c.value % 86400000
+              ? c.value
+              : c.value.toISOString().slice(0, 10)
+            : c.text;
         }),
       ),
     );
@@ -79,6 +83,8 @@ export async function read(file: File): Promise<Row[]> {
     lines.shift()?.map((x) => String(x).trim().toLowerCase()) || [];
   const seen = new Set<string>();
   let fallback = "";
+  const timed = (v: any) =>
+    v instanceof Date || /\d{1,2}:\d{2}/.test(String(v)) ? date(v) : NaN;
   const rows = lines
     .filter((a) => a.some(Boolean))
     .map((a, i) => {
@@ -115,17 +121,21 @@ export async function read(file: File): Promise<Row[]> {
           "tên bài tập",
         ) ||
         (fallback ||= prompt("Tên bài tập chung của tệp này")?.trim() || "");
-      const due = date(
-        val(
-          "hạn nộp",
-          "hạn nộp (vn)",
-          "due date",
-          "due date and time",
-          "due datetime",
-          "duedatetime",
-        ),
+      const value = val(
+        "hạn nộp",
+        "hạn nộp (vn)",
+        "due date",
+        "due date and time",
+        "due datetime",
+        "duedatetime",
       );
-      const sub = date(
+      const due = timed(value);
+      const pending =
+        text("ngày hạn gốc") ||
+        (!isFinite(due) ? day(date(value)) || "?" : undefined);
+      const origin = text("nguồn hạn") || "Tệp có giờ";
+
+      const sub = timed(
         val(
           "nộp lúc",
           "nộp lúc (vn)",
@@ -137,9 +147,11 @@ export async function read(file: File): Promise<Row[]> {
           "ngày nộp",
         ),
       );
-      const given = date(val("ngày giao", "assigned date", "assigneddatetime"));
+      const given = timed(
+        val("ngày giao", "assigned date", "assigneddatetime"),
+      );
       const cls = text("lớp", "class", "class name") || "Lớp nhập từ tệp",
-        aid = text("id bài", "assignment id") || title + "#" + due;
+        aid = text("id bài", "assignment id") || title + "#" + (pending || due);
       const key = JSON.stringify([cls, id, aid]);
       if (!name || !title || seen.has(key))
         throw Error(
@@ -165,6 +177,9 @@ export async function read(file: File): Promise<Row[]> {
         sub,
         given,
         cls,
+        pending: origin === "Thủ công" && isFinite(due) ? undefined : pending,
+        origin,
+        raw: headers.includes("trạng thái gốc") ? text("trạng thái gốc") : st,
         k: status(st, due, sub),
       };
     });

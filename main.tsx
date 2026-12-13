@@ -1,6 +1,15 @@
 import React, { useState } from "react";
 import { createRoot } from "react-dom/client";
-import { day, demo, labels, tables, type Row } from "./core.ts";
+import {
+  resolveDeadline,
+  posts,
+  type Rule,
+  day,
+  demo,
+  labels,
+  tables,
+  type Row,
+} from "./core.ts";
 import { read, save, colors } from "./files";
 import { login } from "./graph";
 import "./style.css";
@@ -57,8 +66,71 @@ function App() {
     note("Đang tải danh sách lớp…");
     show(await graph.load(i, note), "Teams");
   }
-  const rows = all.filter((r) => {
-    const d = day(r[by]);
+  const [rules, change] = useState<Record<string, Rule>>(() => {
+    try {
+      return JSON.parse(localStorage.getItem("deadline-v3") || "{}") || {};
+    } catch {
+      return {};
+    }
+  });
+  const key = JSON.stringify([source, cls]),
+    rule = rules[key] || {};
+  function configure(patch: Rule) {
+    const next = { ...rules, [key]: { ...rule, ...patch } };
+    change(next);
+    try {
+      localStorage.setItem("deadline-v3", JSON.stringify(next));
+    } catch {
+      note("Không thể lưu thiết lập trên trình duyệt.");
+    }
+  }
+  const [postYear, setYear] = useState(new Date().getFullYear());
+  const [postText, setText] = useState("");
+  function applyPosts() {
+    const found = posts(postText, postYear);
+    const matches = new Set<string>();
+    const updated = all.map((r) => {
+      const stamp = found.get(r.title.trim());
+      if (
+        r.cls !== cls ||
+        !r.pending ||
+        !isFinite(stamp) ||
+        (r.pending !== "?" && day(stamp) !== r.pending) ||
+        all.some(
+          (a) =>
+            a.cls === cls &&
+            a.title.trim() === r.title.trim() &&
+            a.aid !== r.aid,
+        )
+      )
+        return r;
+      if (isFinite(r.given) && day(r.given) !== day(stamp)) return r;
+      matches.add(r.aid);
+      return {
+        ...r,
+        given: isFinite(r.given) ? r.given : stamp,
+        pending: day(stamp),
+      };
+    });
+    set(updated);
+    setText("");
+    note(
+      "Đã ghép " +
+        matches.size +
+        " bài cùng ngày. Kiểm tra giờ giao trong bảng.",
+    );
+  }
+  const resolved = all
+    .filter((r) => r.cls === cls)
+    .map((r) => resolveDeadline(r, rule));
+  const pending = [
+    ...new Map(
+      resolved.filter((r) => r.pending).map((r) => [r.aid, r]),
+    ).values(),
+  ];
+  const rows = resolved.filter((r) => {
+    const d =
+      day(r[by]) || (by === "due" && r.pending !== "?" ? r.pending : "");
     return (
       r.cls === cls &&
       r.title.toLowerCase().includes(q.toLowerCase()) &&
@@ -73,7 +145,7 @@ function App() {
     table = tab === 0 ? tables(selected, late, code)[0] : data[tab];
   const columns =
     tab === 0
-      ? [1, 2, 3, 5, 6, 7, 8]
+      ? [1, 2, 3, 4, 5, 12, 13, 6, 7, 8]
       : table[0].map((_, i) => i).filter((i) => tab !== 1 || code || i !== 1);
   return (
     <div className={dark ? "dark" : ""}>
@@ -246,6 +318,110 @@ function App() {
             <button onClick={reset}>Đặt lại</button>
           </section>
           {start && end && start > end && <p>Khoảng ngày không hợp lệ.</p>}
+          <section>
+            <details>
+              <summary>
+                Hạn nộp · {rule.minutes ?? 75} phút từ giờ giao ·{" "}
+                {pending.length} bài thiếu giờ chính thức
+              </summary>
+              <p>
+                Chỉ ước tính khi ngày giao trùng ngày hết hạn. Hạn có đủ ngày
+                giờ được giữ nguyên. Cấu hình lưu trên trình duyệt theo nguồn và
+                tên lớp.
+              </p>
+              <div className="flex">
+                <label>
+                  Thời lượng (phút)
+                  <input
+                    type="number"
+                    min={1}
+                    max={1440}
+                    defaultValue={rule.minutes ?? 75}
+                    key={key}
+                    onBlur={(e) => {
+                      const n = +e.target.value;
+                      if (Number.isInteger(n) && n > 0 && n <= 1440)
+                        configure({ minutes: n });
+                      else e.target.value = String(rule.minutes ?? 75);
+                    }}
+                  />
+                </label>
+                <label>
+                  Gia hạn cho bài thiếu giờ (phút)
+                  <input
+                    type="number"
+                    min={0}
+                    max={1440}
+                    defaultValue={rule.grace ?? 0}
+                    key={key + "g"}
+                    onBlur={(e) => {
+                      const n = +e.target.value;
+                      if (Number.isInteger(n) && n >= 0 && n <= 1440)
+                        configure({ grace: n });
+                      else e.target.value = String(rule.grace ?? 0);
+                    }}
+                  />
+                </label>
+              </div>
+              {pending.map((r) => (
+                <label key={r.aid} style={{ display: "block", marginTop: 10 }}>
+                  {r.title} · {r.pending} · {r.origin}{" "}
+                  <input
+                    type="datetime-local"
+                    value={rule.manual?.[r.aid] || ""}
+                    onChange={(e) =>
+                      configure({
+                        manual: { ...rule.manual, [r.aid]: e.target.value },
+                      })
+                    }
+                  />
+                </label>
+              ))}
+            </details>
+            {pending.length > 0 && (
+              <p>
+                Kiểm tra hạn ước tính trước khi dùng điểm. Xóa giờ thủ công để
+                quay lại quy tắc mặc định.
+              </p>
+            )}
+          </section>
+          {pending.length > 0 && (
+            <section>
+              <details>
+                <summary>Ghép giờ giao từ Teams Posts</summary>
+                <p>
+                  Dán văn bản các thông báo của lớp này theo mẫu tiếng Anh bên
+                  dưới. Dùng giờ Việt Nam. Chỉ ghép tên duy nhất, cùng ngày và
+                  thiếu giờ hạn. Văn bản dán chỉ xử lý trong phiên.
+                </p>
+                <label>
+                  Năm giao bài{" "}
+                  <input
+                    type="number"
+                    value={postYear}
+                    onChange={(e) => setYear(+e.target.value)}
+                  />
+                </label>
+                <textarea
+                  style={{ display: "block", width: "100%", margin: "10px 0" }}
+                  rows={5}
+                  placeholder={
+                    "Assignments 9/21 8:44 AM\nBai tap 21/09\nDue Sep 21"
+                  }
+                  value={postText}
+                  onChange={(e) => setText(e.target.value)}
+                />
+                <button
+                  disabled={
+                    !postText.trim() || postYear < 2000 || postYear > 2100
+                  }
+                  onClick={applyPosts}
+                >
+                  Ghép với lớp đang chọn
+                </button>
+              </details>
+            </section>
+          )}
           <div className="cards">
             {["Tất cả", ...labels].map((l, x) => {
               let i = x - 1,

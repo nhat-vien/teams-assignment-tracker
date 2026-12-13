@@ -15,3 +15,41 @@ assert.deepEqual(
   tables(demo(), 8, true).map((t) => t.length),
   [33, 9, 5],
 );
+import { resolveDeadline, fmt } from "./core.ts";
+const example = {
+  ...demo()[0],
+  given: date("21/09/2026 08:44"),
+  pending: "2026-09-21",
+  sub: date("21/09/2026 09:59"),
+  raw: "submitted",
+};
+assert.equal(fmt(resolveDeadline(example).due), "21/09/2026 09:59:00");
+assert.equal(
+  fmt(
+    resolveDeadline({
+      ...example,
+      given: date("28/09/2026 08:35"),
+      pending: "2026-09-28",
+    }).due,
+  ),
+  "28/09/2026 09:50:00",
+);
+assert.equal(resolveDeadline(example).k, 0);
+assert.equal(resolveDeadline({ ...example, sub: example.sub + 1000 }).k, 1);
+assert.equal(resolveDeadline({ ...example, pending: "2026-09-22" }).k, 6);
+assert.equal(resolveDeadline({ ...example, given: NaN }).k, 6);
+assert.equal(resolveDeadline(example, { minutes: 70, grace: 5 }).k, 0);
+assert.equal(
+  resolveDeadline(example, { manual: { 0: "2026-09-21T09:45" } }).k,
+  1,
+);
+assert.equal(
+  resolveDeadline({ ...example, pending: undefined }, { minutes: 30 }).due,
+  example.due,
+);
+import { posts } from "./core.ts";
+const post =
+  "Assignments 9/21 8:44 AM\nBai tap 21/09\nDue Sep 21\nView assignment\n";
+assert.equal(posts(post, 2026).get("Bai tap 21/09"), example.given);
+assert.ok(Number.isNaN(posts(post + post, 2026).get("Bai tap 21/09")));
+assert.equal(posts(post.replace("Sep 21", "Sep 23"), 2026).size, 0);

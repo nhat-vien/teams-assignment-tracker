@@ -18,6 +18,10 @@ export type Row = {
   sub: number;
   given: number;
   k: number;
+  pending?: string;
+  raw?: string;
+  origin?: string;
+  cutoff?: number;
 };
 export function date(s: any) {
   if (s instanceof Date) return +s - 25200000;
@@ -148,7 +152,14 @@ export function tables(rows: Row[], late: number, mssv: boolean) {
   });
   return [
     [
-      [...head, "MSSV"],
+      [
+        ...head,
+        "MSSV",
+        "Nguồn hạn",
+        "Hạn sau gia hạn",
+        "Ngày hạn gốc",
+        "Trạng thái gốc",
+      ],
       ...rows.map((r) => [
         r.cls,
         r.name,
@@ -158,10 +169,16 @@ export function tables(rows: Row[], late: number, mssv: boolean) {
         fmt(r.due),
         fmt(r.sub),
         labels[r.k],
-        r.k === 1 && r.sub > r.due ? (r.sub - r.due) / 1000 : "",
+        r.k === 1 && r.sub > (r.cutoff ?? r.due)
+          ? (r.sub - (r.cutoff ?? r.due)) / 1000
+          : "",
         r.id,
         r.aid,
         code(r),
+        r.origin || "",
+        fmt(r.cutoff ?? r.due),
+        r.pending || "",
+        r.raw ?? labels[r.k],
       ]),
     ],
     [
@@ -169,7 +186,13 @@ export function tables(rows: Row[], late: number, mssv: boolean) {
         "Sinh viên",
         "MSSV",
         "Tài khoản",
-        ...tasks.map((t) => t[1]),
+        ...tasks.map(
+          ([id, title]) =>
+            title +
+            (rows.some((r) => r.aid === id && r.origin?.startsWith("Ước tính"))
+              ? " (ước tính)"
+              : ""),
+        ),
         ...labels,
         "Tỷ lệ nộp",
         "Điểm tham khảo",
@@ -177,11 +200,77 @@ export function tables(rows: Row[], late: number, mssv: boolean) {
       ...students,
     ],
     [
-      ["Bài tập", "Hạn nộp", ...labels],
+      ["Bài tập", "Hạn nộp", "Nguồn hạn", "Hạn sau gia hạn", ...labels],
       ...tasks.map(([id, title]) => {
         const a = rows.filter((r) => r.aid === id);
-        return [title, fmt(a[0].due), ...count(a)];
+        return [
+          title,
+          fmt(a[0].due),
+          a[0].origin || "",
+          fmt(a[0].cutoff ?? a[0].due),
+          ...count(a),
+        ];
       }),
     ],
   ];
+}
+
+export type Rule = {
+  minutes?: number;
+  grace?: number;
+  manual?: Record<string, string>;
+};
+export function resolveDeadline(
+  r: Row,
+  rule: Rule = {},
+  now = Date.now(),
+): Row {
+  if (!r.pending)
+    return { ...r, origin: r.origin || (day(r.due) ? "Teams" : "Chưa rõ") };
+  const manual = date(rule.manual?.[r.aid]);
+  const minutes = rule.minutes ?? 75,
+    grace = rule.grace ?? 0;
+  const same = !!day(r.given) && day(r.given) === r.pending;
+  const predicted = r.given + minutes * 60000;
+  const due = isFinite(manual)
+    ? manual
+    : same && day(predicted) === r.pending
+      ? predicted
+      : NaN;
+  const origin = isFinite(manual)
+    ? "Thủ công"
+    : isFinite(due)
+      ? "Ước tính · " + minutes + " phút"
+      : "Cần kiểm tra";
+  const cutoff = due + grace * 60000;
+  return {
+    ...r,
+    due,
+    origin,
+    cutoff,
+    k: status(r.raw || "", cutoff, r.sub, NaN, now),
+  };
+}
+
+// Visible English Teams post text only. Reject ambiguous titles.
+export function posts(text: string, year: number) {
+  const found = new Map<string, number>();
+  const re =
+    /(\d{1,2})\/(\d{1,2})\s+(\d{1,2}):(\d{2})\s*([AP])M\s+([^\n]+?)\s+Due\s+([A-Za-z]{3})\s+(\d{1,2})\b/gi;
+  for (const [, m, d, h, mm, ap, title, month, end] of text
+    .replaceAll("\r", "")
+    .matchAll(re)) {
+    const mon =
+      "jan feb mar apr may jun jul aug sep oct nov dec"
+        .split(" ")
+        .indexOf(month.toLowerCase()) + 1;
+    if (mon !== +m || +d !== +end || +h < 1 || +h > 12 || +mm > 59) continue;
+    const hour = (+h % 12) + (ap.toUpperCase() === "P" ? 12 : 0);
+    const stamp = date(
+      d + "/" + m + "/" + year + " " + String(hour).padStart(2, "0") + ":" + mm,
+    );
+    const key = title.trim();
+    if (isFinite(stamp)) found.set(key, found.has(key) ? NaN : stamp);
+  }
+  return found;
 }
