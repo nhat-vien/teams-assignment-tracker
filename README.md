@@ -1,0 +1,24 @@
+# Teams Assignment Tracker V2
+
+Sổ bài tập tiếng Việt chạy trong trình duyệt. Mở ứng dụng để thử dữ liệu mẫu hoặc nhập XLSX, CSV UTF-8. Chọn **Kết nối Microsoft** để đọc dữ liệu Teams Education của tài khoản trường.
+
+## Cloudflare Pages qua GitHub
+
+1. Trên Cloudflare Dashboard vào Workers & Pages, tạo ứng dụng Pages, chọn kết nối Git và cấp quyền cho riêng repo nhat-vien/teams-assignment-tracker.
+2. Chọn nhánh main, thư mục gốc repo, build command `npm run build`, output `dist`. Đặt NODE_VERSION là 22.16.0 hoặc Node 24. Lưu và triển khai. Các lần đẩy tiếp theo lên main sẽ kích hoạt build nếu bật tự động.
+3. Sao chép URL HTTPS thực tế. Ở Microsoft Entra → App registrations, đăng ký ứng dụng single tenant của trường. Authentication → Add a platform → Single-page application. Thêm URL gốc kèm dấu / cuối, ví dụ https://ten-du-an.pages.dev/ và http://localhost:5173/ nếu cần. Nếu đã có cấu hình desktop hãy thêm nền tảng SPA riêng.
+4. API permissions → Microsoft Graph → Delegated permissions → EduRoster.ReadBasic và EduAssignments.ReadBasic. Xin quản trị viên trường cấp admin consent. Không tạo client secret.
+5. Nhập Directory (tenant) ID và Application (client) ID từ Overview trong ứng dụng. Có thể cấu hình VITE_TENANT_ID và VITE_CLIENT_ID lúc build để điền sẵn. Hai giá trị này công khai trong bundle. Không lưu bí mật trong biến VITE_.
+6. Cho phép cửa sổ đăng nhập Microsoft, chọn lớp rồi tải bài. Nếu gặp AADSTS50011 kiểm tra chính xác redirect URI. Với 403 kiểm tra quyền và vai trò giáo viên. Kiểm tra số người nhận và vài trường hợp nộp trễ trên Teams trước khi sử dụng chính thức.
+
+## Phát triển
+
+Node 24, chạy `npm ci`, `npm test`, `npm run dev`. Build bằng `npm run build`. Thư mục dist chỉ chứa trang tĩnh. Xóa phiên sẽ tải lại trang, xóa dữ liệu trong RAM nhưng không đăng xuất tài khoản Microsoft toàn trình duyệt.
+
+## Dữ liệu và giới hạn
+
+- Trình duyệt gọi Microsoft Graph v1.0 và xử lý bảng tại chỗ. Không gửi bài nộp lên máy chủ ứng dụng. Không đưa bảng sinh viên lên repo công khai. Bảo vệ tệp tải xuống.
+- Tải các bài assigned của một lớp và các đối tượng submission Microsoft trả về. Không tính sinh viên không có trong danh sách người nhận. Kiểm tra bài nhóm, gia hạn cá nhân, bài trả lại và các lần rút/nộp lại trên Teams. Sử dụng hạn chung và thời điểm hiện có, không truy vết lần đầu. Thời gian Việt Nam, độ chính xác tới mili giây.
+- Nhập trang đầu của XLSX hoặc CSV dạng mỗi hàng một lượt giao. Dùng Xuất Excel ở chế độ mẫu để xem tiêu đề. Hỗ trợ các tên cột như Student Name, Email, Assignment, Due Date, Submitted Date, Status. Nếu không có cột bài, ứng dụng hỏi tên chung. Bảng điểm dạng nhiều bài ngang cần chuyển về dạng từng dòng. Không suy ra người không nộp từ hàng bị thiếu.
+- Thời gian dùng dd/mm/yyyy HH:mm:ss hoặc ISO có múi giờ. Nên cung cấp cả giờ và phút. Cột Phân loại theo nhãn ứng dụng được ưu tiên. Để tự tính, bỏ nhãn và giữ hai mốc giờ. Ghi working cho trường hợp chưa nộp, excused khi miễn. Thiếu căn cứ sẽ ghi Cần kiểm tra. Tệp nhập là ảnh chụp trạng thái tại lúc xuất.
+- Excel có Chi tiết, Theo sinh viên và Theo bài. Điểm tham khảo chỉ xét đúng giờ, trễ, không nộp. Bộ lọc ngày nộp loại các hàng thiếu giờ nộp nên dùng hạn nộp để thống kê toàn lớp.

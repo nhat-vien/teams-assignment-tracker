@@ -1,0 +1,173 @@
+import Excel from "exceljs";
+import Papa from "papaparse";
+import { date, status, labels, type Row } from "./core.ts";
+export const colors = [
+  "16785D",
+  "AE610B",
+  "BF4056",
+  "3867BA",
+  "66788F",
+  "8856BF",
+  "986820",
+];
+export async function save(data: (string | number)[][][], source: string) {
+  const book = new Excel.Workbook();
+  data.forEach((table, i) => {
+    const ws = book.addWorksheet(
+      ["Chi tiết", "Theo sinh viên", "Theo bài"][i],
+      { views: [{ state: "frozen", xSplit: 2, ySplit: 1 }] },
+    );
+    ws.addRows(table);
+    ws.columns.forEach(
+      (c, j) =>
+        (c.width = Math.min(
+          50,
+          Math.max(
+            18,
+            ...table.slice(0, 300).map((r) => String(r[j]).length + 5),
+          ),
+        )),
+    );
+    ws.autoFilter = {
+      from: "A1",
+      to: { row: table.length, column: table[0].length },
+    };
+    ws.eachRow((r, n) => {
+      r.height = 22;
+      r.eachCell((c) => {
+        const k = labels.indexOf(String(c.value));
+        if (n === 1 || k >= 0) {
+          c.fill = {
+            type: "pattern",
+            pattern: "solid",
+            fgColor: { argb: "FF" + (n === 1 ? "183553" : colors[k]) },
+          };
+          c.font = { bold: true, color: { argb: "FFFFFFFF" } };
+        }
+      });
+    });
+  });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([await book.xlsx.writeBuffer()]));
+  a.download = "Teams-" + source.replace(/[^a-zA-Z0-9-]/g, "_") + ".xlsx";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 15000);
+}
+export async function read(file: File): Promise<Row[]> {
+  let lines: any[][];
+  if (file.size > 15000000) throw Error("Chọn tệp dưới 15 MB.");
+  if (file.name.toLowerCase().endsWith(".csv")) {
+    const parsed = Papa.parse<any[]>(await file.text(), {
+      skipEmptyLines: "greedy",
+    });
+    if (parsed.errors.length) throw Error("Kiểm tra dấu phân cách CSV.");
+    lines = parsed.data;
+  } else {
+    const book = new Excel.Workbook();
+    await book.xlsx.load(await file.arrayBuffer());
+    lines = [];
+    book.worksheets[0].eachRow((r) =>
+      lines.push(
+        Array.from({ length: r.cellCount }, (_, i) => {
+          const c = r.getCell(i + 1);
+          return c.value instanceof Date ? c.value : c.text;
+        }),
+      ),
+    );
+  }
+  const headers =
+    lines.shift()?.map((x) => String(x).trim().toLowerCase()) || [];
+  const seen = new Set<string>();
+  let fallback = "";
+  const rows = lines
+    .filter((a) => a.some(Boolean))
+    .map((a, i) => {
+      const val = (...names: string[]) =>
+        a[headers.findIndex((h) => names.includes(h))] ?? "";
+      const text = (...n: string[]) => String(val(...n)).trim();
+      const user = text(
+        "tài khoản",
+        "email",
+        "student email",
+        "student username",
+        "mssv",
+        "username",
+        "email address",
+      );
+      const name =
+        text(
+          "sinh viên",
+          "student name",
+          "student",
+          "họ tên",
+          "name",
+          "full name",
+        ) ||
+        [text("last name", "họ"), text("first name", "tên")].join(" ").trim() ||
+        user;
+      const id = text("id người nhận", "student id") || user || name;
+      const title =
+        text(
+          "bài tập",
+          "assignment",
+          "assignment title",
+          "assignment name",
+          "tên bài tập",
+        ) ||
+        (fallback ||= prompt("Tên bài tập chung của tệp này")?.trim() || "");
+      const due = date(
+        val(
+          "hạn nộp",
+          "hạn nộp (vn)",
+          "due date",
+          "due date and time",
+          "due datetime",
+          "duedatetime",
+        ),
+      );
+      const sub = date(
+        val(
+          "nộp lúc",
+          "nộp lúc (vn)",
+          "submitted date",
+          "submitteddatetime",
+          "submitted date and time",
+          "turned in date",
+          "date turned in",
+          "ngày nộp",
+        ),
+      );
+      const given = date(val("ngày giao", "assigned date", "assigneddatetime"));
+      const cls = text("lớp", "class", "class name") || "Lớp nhập từ tệp",
+        aid = text("id bài", "assignment id") || title + "#" + due;
+      const key = JSON.stringify([cls, id, aid]);
+      if (!name || !title || seen.has(key))
+        throw Error(
+          "Dòng " +
+            (i + 2) +
+            " thiếu tên hoặc trùng người nhận. Xem mẫu Excel và bổ sung mã riêng.",
+        );
+      seen.add(key);
+      const st = text(
+        "phân loại",
+        "status",
+        "trạng thái",
+        "turn-in status",
+        "submission status",
+      );
+      return {
+        id,
+        user,
+        name,
+        title,
+        aid,
+        due,
+        sub,
+        given,
+        cls,
+        k: status(st, due, sub),
+      };
+    });
+  if (!rows.length) throw Error("Tệp trống.");
+  return rows;
+}
