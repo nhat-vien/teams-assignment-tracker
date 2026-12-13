@@ -74,3 +74,8 @@ assert.deepEqual(
   ["Có tệp", "Chưa thấy tệp"],
 );
 assert.ok(matched.rows.every((r) => resolveDeadline(r).k === 6));
+const limits = new Map();
+const multi = posts("11/9 8:38 AM\nChủ đề tuần 14\nDue Nov 15", 2026, limits);
+const row14 = match(roster, [], multi, "Lớp", limits).rows[0];
+assert.equal(row14.pending, "2026-11-15");
+assert.ok(Number.isNaN(resolveDeadline(row14).due));

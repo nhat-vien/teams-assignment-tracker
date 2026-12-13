@@ -12,6 +12,8 @@ export default function Import({ accept }: { accept: (rows: Row[]) => void }) {
     [msg, note] = useState(""),
     [other, warn] = useState<string[]>([]),
     [busy, wait] = useState(false);
+  const deadlines = new Map<string, string>();
+  const times = posts(text, year, deadlines);
   async function go() {
     wait(true);
     note("Đang đọc…");
@@ -19,7 +21,7 @@ export default function Import({ accept }: { accept: (rows: Row[]) => void }) {
     try {
       if (!roster || !cls.trim())
         throw Error("Nhập tên lớp và chọn danh sách sinh viên.");
-      const times = posts(text, year);
+
       if (!times.size || year < 2000 || year > 2100)
         throw Error("Kiểm tra năm và mẫu bài đăng cùng ngày.");
       const people = await read(roster, true);
@@ -36,14 +38,20 @@ export default function Import({ accept }: { accept: (rows: Row[]) => void }) {
         : [];
       if (archive && !files.length)
         throw Error("Không tìm thấy tệp trong ZIP.");
-      const { rows, other } = match(people, files, times, cls.trim());
+      const { rows, other } = match(
+        people,
+        files,
+        times,
+        cls.trim(),
+        deadlines,
+      );
       accept(rows);
       warn(other);
       note(
         people.length +
           " sinh viên • " +
           times.size +
-          " bài cùng ngày • " +
+          " bài • " +
           rows.filter((r) => r.evidence === "Có tệp").length +
           " lượt có tệp • " +
           other.length +
@@ -60,6 +68,45 @@ export default function Import({ accept }: { accept: (rows: Row[]) => void }) {
       <details open>
         <summary>Nhập lớp từ Teams và SharePoint</summary>
         <fieldset disabled={busy}>
+          <label htmlFor="paste-posts">
+            <strong>1. Dán danh sách bài tập vào đây (Ctrl + V)</strong>
+          </label>{" "}
+          <textarea
+            aria-label="Thông báo Teams"
+            id="paste-posts"
+            style={{
+              width: "100%",
+              padding: 12,
+              border: "2px solid #13876c",
+              borderRadius: 9,
+              fontSize: 16,
+              marginTop: 8,
+            }}
+            rows={4}
+            value={text}
+            placeholder={"9/21 8:44 AM\nBai tap 21/09\nDue Sep 21"}
+            onChange={(e) => paste(e.target.value)}
+          />
+          <p role="status">
+            {text.trim()
+              ? "Đọc được " +
+                times.size +
+                " tên bài. Kiểm tra danh sách bên dưới trước khi đối chiếu."
+              : "Trong tiện ích Teams Posts, bấm Sao chép bài tập. Sau đó bấm vào khung xanh bên trên và nhấn Ctrl + V."}
+          </p>
+          {[...times].map(([title, t]) => (
+            <div key={title}>
+              <b>{title}</b> ·{" "}
+              {isFinite(t)
+                ? "Hạn " + deadlines.get(title).split("-").reverse().join("/")
+                : "Trùng tên, hãy kiểm tra"}
+            </div>
+          ))}
+          <p>
+            Chỉ ước tính 75 phút cho bài hết hạn cùng ngày. Với bài khác ngày,
+            hãy kiểm tra giờ hạn.
+          </p>
+          <strong>2. Chọn lớp và tệp đối chiếu</strong>
           <div className="flex">
             <label>
               Tên lớp và học kỳ
@@ -98,23 +145,17 @@ export default function Import({ accept }: { accept: (rows: Row[]) => void }) {
           </div>
           <p>
             Danh sách có cột Họ tên, MSSV, Email. ZIP theo cấu trúc Sinh viên /
-            Bài tập / Tệp. Dán thông báo cùng ngày từ Posts tiếng Anh theo giờ
-            Việt Nam, mỗi bài một lần.
+            Bài tập / Tệp. Dán thông báo từ Posts tiếng Anh theo giờ Việt Nam,
+            mỗi bài một lần.
           </p>
-          <textarea
-            aria-label="Thông báo Teams"
-            style={{ width: "100%" }}
-            rows={4}
-            value={text}
-            placeholder={"9/21 8:44 AM\nBai tap 21/09\nDue Sep 21"}
-            onChange={(e) => paste(e.target.value)}
-          />
           <button className="primary" onClick={go}>
             Đối chiếu lớp
           </button>{" "}
-          <a href="/TeamsPosts.zip" download>
-            Tải tiện ích Edge / Chrome
-          </a>
+          {location.protocol !== "file:" && (
+            <a href="/TeamsPosts.zip" download>
+              Tải tiện ích Edge / Chrome
+            </a>
+          )}
           <p>
             Chỉ đọc tên tệp trong ZIP. Thiếu tệp chưa đủ kết luận không nộp. Mọi
             cặp sinh viên và bài đều cần đối chiếu với Teams trước khi tính

@@ -176,7 +176,7 @@ export function tables(rows: Row[], late: number, mssv: boolean) {
         r.user,
         r.title,
         fmt(r.given),
-        fmt(r.due),
+        fmt(r.due) || (r.pending === "?" ? "" : r.pending),
         fmt(r.sub),
         labels[r.k],
         r.k === 1 && r.sub > (r.cutoff ?? r.due)
@@ -217,7 +217,7 @@ export function tables(rows: Row[], late: number, mssv: boolean) {
         const a = rows.filter((r) => r.aid === id);
         return [
           title,
-          fmt(a[0].due),
+          fmt(a[0].due) || (a[0].pending === "?" ? "" : a[0].pending),
           a[0].origin || "",
           fmt(a[0].cutoff ?? a[0].due),
           ...count(a),
@@ -265,7 +265,11 @@ export function resolveDeadline(
 }
 
 // Visible English Teams post text only. Reject ambiguous titles.
-export function posts(text: string, year: number) {
+export function posts(
+  text: string,
+  year: number,
+  deadlines?: Map<string, string>,
+) {
   const found = new Map<string, number>();
   const re =
     /(\d{1,2})\/(\d{1,2})\s+(\d{1,2}):(\d{2})\s*([AP])M\s+([^\n]+?)\s+Due\s+([A-Za-z]{3})\s+(\d{1,2})\b/gi;
@@ -276,12 +280,30 @@ export function posts(text: string, year: number) {
       "jan feb mar apr may jun jul aug sep oct nov dec"
         .split(" ")
         .indexOf(month.toLowerCase()) + 1;
-    if (mon !== +m || +d !== +end || +h < 1 || +h > 12 || +mm > 59) continue;
+    if (
+      (!deadlines && (mon !== +m || +d !== +end)) ||
+      mon < 1 ||
+      +h < 1 ||
+      +h > 12 ||
+      +mm > 59
+    )
+      continue;
     const hour = (+h % 12) + (ap.toUpperCase() === "P" ? 12 : 0);
     const stamp = date(
       d + "/" + m + "/" + year + " " + String(hour).padStart(2, "0") + ":" + mm,
     );
     const key = title.trim();
+    const limit = day(
+      date(end + "/" + mon + "/" + (year + (mon < +m ? 1 : 0))),
+    );
+    if (
+      !limit ||
+      !isFinite(stamp) ||
+      Number(limit.slice(-2)) !== +end ||
+      limit < day(stamp)
+    )
+      continue;
+    deadlines?.set(key, limit);
     if (isFinite(stamp)) found.set(key, found.has(key) ? NaN : stamp);
   }
   return found;

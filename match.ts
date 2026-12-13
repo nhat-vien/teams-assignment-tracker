@@ -6,6 +6,7 @@ export function match(
   files: string[],
   schedule: Map<string, number>,
   cls: string,
+  deadlines = new Map<string, string>(),
 ) {
   const people = new Map<string, Set<string>>();
   for (const r of roster)
@@ -17,9 +18,9 @@ export function match(
     }
   const titles = new Map<string, string>();
   for (const [title, time] of schedule) {
-    if (titles.has(norm(title.replaceAll("/","_"))) || !isFinite(time))
+    if (titles.has(norm(title.replaceAll("/", "_"))) || !isFinite(time))
       throw Error("Tên bài bị trùng. Chỉ giữ một thông báo cho mỗi bài.");
-    titles.set(norm(title.replaceAll("/","_")), title);
+    titles.set(norm(title.replaceAll("/", "_")), title);
   }
   const hits = new Map<string, string[]>(),
     other: string[] = [];
@@ -55,7 +56,7 @@ export function match(
         title,
         aid: JSON.stringify([title, day(given)]),
         given,
-        pending: day(given),
+        pending: deadlines.get(title) || day(given),
         due: NaN,
         sub: NaN,
         raw: "unknown",
