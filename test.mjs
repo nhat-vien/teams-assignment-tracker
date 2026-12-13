@@ -53,3 +53,24 @@ const post =
 assert.equal(posts(post, 2026).get("Bai tap 21/09"), example.given);
 assert.ok(Number.isNaN(posts(post + post, 2026).get("Bai tap 21/09")));
 assert.equal(posts(post.replace("Sep 21", "Sep 23"), 2026).size, 0);
+import { match } from "./match.ts";
+const roster = [
+  { name: "An", id: "01", user: "01@a" },
+  { name: "An", id: "02", user: "02@a" },
+];
+const matched = match(
+  roster,
+  [
+    "Submitted files/01/Bai tap 21_09/report.pdf",
+    "Working files/02/Bai tap 21_09/draft.docx",
+    "An/Bai tap 21_09/test.txt",
+  ],
+  new Map([["Bai tap 21/09", example.given]]),
+  "Linux",
+);
+assert.equal(matched.other.length, 1);
+assert.deepEqual(
+  matched.rows.map((r) => r.evidence),
+  ["Có tệp", "Chưa thấy tệp"],
+);
+assert.ok(matched.rows.every((r) => resolveDeadline(r).k === 6));

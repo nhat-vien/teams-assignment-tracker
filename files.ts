@@ -53,7 +53,7 @@ export async function save(data: (string | number)[][][], source: string) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 15000);
 }
-export async function read(file: File): Promise<Row[]> {
+export async function read(file: File, roster = false): Promise<Row[]> {
   let lines: any[][];
   if (file.size > 15000000) throw Error("Chọn tệp dưới 15 MB.");
   if (file.name.toLowerCase().endsWith(".csv")) {
@@ -91,7 +91,7 @@ export async function read(file: File): Promise<Row[]> {
       const val = (...names: string[]) =>
         a[headers.findIndex((h) => names.includes(h))] ?? "";
       const text = (...n: string[]) => String(val(...n)).trim();
-      const user = text(
+      const user = text("email","email address","student email") || text(
         "tài khoản",
         "email",
         "student email",
@@ -106,21 +106,24 @@ export async function read(file: File): Promise<Row[]> {
           "student name",
           "student",
           "họ tên",
+          "họ và tên",
           "name",
           "full name",
         ) ||
         [text("last name", "họ"), text("first name", "tên")].join(" ").trim() ||
         user;
-      const id = text("id người nhận", "student id") || user || name;
-      const title =
-        text(
-          "bài tập",
-          "assignment",
-          "assignment title",
-          "assignment name",
-          "tên bài tập",
-        ) ||
-        (fallback ||= prompt("Tên bài tập chung của tệp này")?.trim() || "");
+      const student = text("mssv", "mã sinh viên", "mã sv", "student id");
+      const id = text("id người nhận") || student || user || name;
+      const title = roster
+        ? "Danh sách lớp"
+        : text(
+            "bài tập",
+            "assignment",
+            "assignment title",
+            "assignment name",
+            "tên bài tập",
+          ) ||
+          (fallback ||= prompt("Tên bài tập chung của tệp này")?.trim() || "");
       const value = val(
         "hạn nộp",
         "hạn nộp (vn)",
@@ -169,6 +172,9 @@ export async function read(file: File): Promise<Row[]> {
       );
       return {
         id,
+        student,
+        evidence: text("sharepoint"),
+        names: text("tên tệp"),
         user,
         name,
         title,

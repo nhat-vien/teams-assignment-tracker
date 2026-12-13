@@ -20,6 +20,9 @@ export type Row = {
   k: number;
   pending?: string;
   raw?: string;
+  student?: string;
+  evidence?: string;
+  names?: string;
   origin?: string;
   cutoff?: number;
 };
@@ -135,7 +138,7 @@ export function tables(rows: Row[], late: number, mssv: boolean) {
   const people = [...new Set(rows.map((r) => r.id))];
   const count = (a: Row[]) =>
     labels.map((_, i) => a.filter((r) => r.k === i).length);
-  const code = (r: Row) => (mssv ? r.user.split("@")[0] : "");
+  const code = (r: Row) => r.student || (mssv ? r.user.split("@")[0] : "");
   const students = people.map((id) => {
     const a = rows.filter((r) => r.id === id),
       c = count(a),
@@ -144,7 +147,12 @@ export function tables(rows: Row[], late: number, mssv: boolean) {
       a[0].name,
       code(a[0]),
       a[0].user,
-      ...tasks.map(([key]) => labels[a.find((r) => r.aid === key)?.k] || "—"),
+      ...tasks.map(
+        ([key]) =>
+          a.find((r) => r.aid === key)?.evidence ||
+          labels[a.find((r) => r.aid === key)?.k] ||
+          "—",
+      ),
       ...c,
       n ? Math.round((100 * (c[0] + c[1])) / n) + "%" : "—",
       n ? +((10 * c[0] + late * c[1]) / n).toFixed(2) : "—",
@@ -159,6 +167,8 @@ export function tables(rows: Row[], late: number, mssv: boolean) {
         "Hạn sau gia hạn",
         "Ngày hạn gốc",
         "Trạng thái gốc",
+        "SharePoint",
+        "Tên tệp",
       ],
       ...rows.map((r) => [
         r.cls,
@@ -179,6 +189,8 @@ export function tables(rows: Row[], late: number, mssv: boolean) {
         fmt(r.cutoff ?? r.due),
         r.pending || "",
         r.raw ?? labels[r.k],
+        r.evidence || "",
+        r.names || "",
       ]),
     ],
     [

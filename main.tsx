@@ -1,3 +1,4 @@
+import Import from "./Import";
 import React, { useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -134,7 +135,9 @@ function App() {
     return (
       r.cls === cls &&
       r.title.toLowerCase().includes(q.toLowerCase()) &&
-      (r.name + " " + r.user).toLowerCase().includes(name.toLowerCase()) &&
+      (r.name + " " + r.user + " " + (r.student || ""))
+        .toLowerCase()
+        .includes(name.toLowerCase()) &&
       (!start || d >= start) &&
       (!end || (!!d && d <= end))
     );
@@ -143,10 +146,26 @@ function App() {
   const selected = rows.filter((r) => k < 0 || r.k === k);
   const data = tables(rows, late, code),
     table = tab === 0 ? tables(selected, late, code)[0] : data[tab];
+  const hasFiles = resolved.some((r) => r.evidence);
   const columns =
     tab === 0
-      ? [1, 2, 3, 4, 5, 12, 13, 6, 7, 8]
-      : table[0].map((_, i) => i).filter((i) => tab !== 1 || code || i !== 1);
+      ? [
+          1,
+          ...(hasFiles ? [11] : []),
+          2,
+          3,
+          ...(hasFiles ? [16, 17] : []),
+          4,
+          5,
+          12,
+          13,
+          6,
+          7,
+          8,
+        ]
+      : table[0]
+          .map((_, i) => i)
+          .filter((i) => tab !== 1 || hasFiles || code || i !== 1);
   return (
     <div className={dark ? "dark" : ""}>
       <div className="wrap">
@@ -162,9 +181,15 @@ function App() {
           </div>
         </header>
         <fieldset disabled={busy}>
+          <Import
+            accept={(a) => {
+              connect(undefined);
+              show(a, "Teams Posts");
+            }}
+          />
           <section className="bar">
             <details>
-              <summary>Kết nối Microsoft</summary>
+              <summary>Cài đặt · Kết nối Microsoft</summary>
               <p>
                 Nhập hai ID trên trang Overview của ứng dụng Entra. Redirect URI
                 loại SPA là <b>{location.origin}/</b>
