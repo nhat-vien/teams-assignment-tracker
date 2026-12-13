@@ -42,3 +42,6 @@ Trong mục Hạn nộp, điều chỉnh thời lượng, gia hạn và mốc th
 Giải nén TeamsPosts.zip, cập nhật tiện ích trên Edge hoặc Chrome. Mở thư mục Student Work → Submitted files trên SharePoint của lớp, bấm tiện ích → Đọc cả lớp. Giữ popup mở đến khi hoàn tất. Thao tác này chỉ yêu cầu tên thư mục, tên tệp và TimeLastModified qua SharePoint REST bằng phiên đang có của người dùng. Chỉ hỗ trợ đường dẫn /sites/ hoặc /teams/ và cấu trúc Submitted files / sinh viên / bài / tệp trực tiếp. Không tải bài làm hay ghi dữ liệu lên SharePoint. Nếu thiếu quyền, dùng ZIP. Đọc bài đang mở chỉ đọc các dòng tệp đã tải trong giao diện, cần UTC+7 và giờ Mỹ dạng M/D/YYYY h:mm AM. Có thể bỏ sót các dòng chưa tải.
 
 Tải JSON, giữ riêng trên máy và chọn trong ô SharePoint ở mục 2 cùng danh sách lớp và nội dung Posts. Cột Sửa cuối (VN) lấy giờ sửa muộn nhất của các tệp ghép được. Không dùng để xác định Turn in hay tự động tính điểm. Kiểm tra các mục chưa ghép trước khi kết luận.
+
+## 2.1 • Điểm theo tệp
+Dùng tiện ích tại Submitted files rồi Working files, tải hai JSON riêng. JSON Submitted v2.0 vẫn dùng được. Chọn đúng hai ô khi đối chiếu. Mỗi cặp sinh viên và bài nhận 9 khi thấy tệp Submitted, 6 nếu chỉ thấy Working. Ô còn lại để trống. Kiểm tra danh sách chưa ghép và tệp mẫu do hệ thống tạo trước khi chốt điểm. Không dùng thời gian Modified để tính điểm.

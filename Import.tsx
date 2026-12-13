@@ -2,12 +2,13 @@ import React, { useState } from "react";
 import JSZip from "jszip";
 import { posts, type Row } from "./core.ts";
 import { read } from "./files";
-import { match } from "./match.ts";
+import { combine, match } from "./match.ts";
 export default function Import({ accept }: { accept: (rows: Row[]) => void }) {
   const [cls, set] = useState(""),
     [year, y] = useState(new Date().getFullYear()),
     [text, paste] = useState(""),
     [roster, list] = useState<File>(),
+    [work, setWork] = useState<File>(),
     [archive, zip] = useState<File>(),
     [msg, note] = useState(""),
     [other, warn] = useState<string[]>([]),
@@ -27,46 +28,73 @@ export default function Import({ accept }: { accept: (rows: Row[]) => void }) {
       const people = await read(roster, true);
       if (people.length * times.size > 30000)
         throw Error("Chia nhỏ theo nhóm bài, tối đa 30.000 dòng.");
-      if (archive?.size > 300 * 1024 * 1024)
-        throw Error("Chọn ZIP dưới 300 MB.");
-      const modified = new Map<string, number>();
-      const isJSON = archive?.name.toLowerCase().endsWith(".json");
-      if (isJSON) {
-        if (archive.size > 15000000) throw Error("JSON quá lớn.");
-        const input = JSON.parse(await archive.text());
-        if (input.format !== "Tracker-SP1" || !Array.isArray(input.records))
-          throw Error("Chọn JSON xuất từ tiện ích Teams Tracker.");
-        for (const item of input.records) {
+      async function readSource(archive: File, working: boolean) {
+        if (archive?.size > 300 * 1024 * 1024)
+          throw Error("Chọn ZIP dưới 300 MB.");
+        const modified = new Map<string, number>();
+        const isJSON = archive?.name.toLowerCase().endsWith(".json");
+        if (isJSON) {
+          if (archive.size > 15000000) throw Error("JSON quá lớn.");
+          const input = JSON.parse(await archive.text());
           if (
-            typeof item.path !== "string" ||
-            item.path.split("/").length !== 3 ||
-            typeof item.modified !== "string" ||
-            !/(Z|[+-]\d\d:\d\d)$/i.test(item.modified) ||
-            !Number.isFinite(Date.parse(item.modified))
+            (working && input.source !== "working") ||
+            (!working && input.source === "working")
           )
-            throw Error("Đường dẫn hoặc giờ sửa tệp không hợp lệ.");
-          modified.set(item.path, Date.parse(item.modified));
-        }
-      }
-      const files = isJSON
-        ? [...modified.keys()]
-        : archive
-          ? Object.values(
-              (await JSZip.loadAsync(await archive.arrayBuffer())).files,
+            throw Error("Kiểm tra nguồn JSON. Working files cần tiện ích 2.1.");
+          if (input.format !== "Tracker-SP1" || !Array.isArray(input.records))
+            throw Error("Chọn JSON xuất từ tiện ích Teams Tracker.");
+          for (const item of input.records) {
+            if (
+              typeof item.path !== "string" ||
+              item.path.split("/").length !== 3 ||
+              typeof item.modified !== "string" ||
+              !/(Z|[+-]\d\d:\d\d)$/i.test(item.modified) ||
+              !Number.isFinite(Date.parse(item.modified))
             )
-              .filter((f) => !f.dir)
-              .map((f) => f.name)
-          : [];
-      if (archive && !files.length)
-        throw Error("Không tìm thấy tệp trong ZIP.");
-      const { rows, other } = match(
-        people,
-        files,
-        times,
-        cls.trim(),
-        deadlines,
-        modified,
-      );
+              throw Error("Đường dẫn hoặc giờ sửa tệp không hợp lệ.");
+            modified.set(item.path, Date.parse(item.modified));
+          }
+        }
+        const files = isJSON
+          ? [...modified.keys()]
+          : archive
+            ? Object.values(
+                (await JSZip.loadAsync(await archive.arrayBuffer())).files,
+              )
+                .filter((f) => !f.dir)
+                .map((f) => f.name)
+            : [];
+        if (archive && !files.length)
+          throw Error("Không tìm thấy tệp trong ZIP.");
+        if (
+          files.some((f) =>
+            f
+              .split("/")
+              .some(
+                (p) =>
+                  p.toLowerCase() ===
+                  (working ? "submitted files" : "working files"),
+              ),
+          )
+        )
+          throw Error("Chọn đúng ô Submitted và Working.");
+        return match(
+          people,
+          working
+            ? files.map((f) => f.replace(/(^|\/)working files\//i, "$1"))
+            : files,
+          times,
+          cls.trim(),
+          deadlines,
+          modified,
+        );
+      }
+      if (work && !archive)
+        throw Error("Cần Submitted files trước khi chấm Working.");
+      const first = await readSource(archive, false),
+        second = await readSource(work, true);
+      const other = [...first.other, ...second.other];
+      const rows = combine(first.rows, second.rows);
       accept(rows);
       warn(other);
       note(
@@ -74,7 +102,8 @@ export default function Import({ accept }: { accept: (rows: Row[]) => void }) {
           " sinh viên • " +
           times.size +
           " bài • " +
-          rows.filter((r) => r.evidence === "Có tệp").length +
+          rows.filter((r) => ["Submitted", "Working"].includes(r.evidence))
+            .length +
           " lượt có tệp • " +
           other.length +
           " tệp chưa ghép. Kiểm tra số bài và thư mục trước khi xuất.",
@@ -148,12 +177,21 @@ export default function Import({ accept }: { accept: (rows: Row[]) => void }) {
               />
             </label>
             <label>
-              SharePoint (.json hoặc .zip)
+              Submitted files · 9 điểm
               <input
                 id="archive"
                 type="file"
                 accept=".zip,.json"
                 onChange={(e) => zip(e.target.files[0])}
+              />
+            </label>
+            <label>
+              Working files · 6 điểm
+              <input
+                type="file"
+                id="work"
+                accept=".json,.zip"
+                onChange={(e) => setWork(e.target.files[0])}
               />
             </label>
             <label>
@@ -181,6 +219,7 @@ export default function Import({ accept }: { accept: (rows: Row[]) => void }) {
             </a>
           )}
           <p>
+            Ưu tiên Submitted (9). Chỉ có Working (6). Chưa thấy tệp để trống.
             Chỉ đọc tên tệp trong ZIP. Thiếu tệp chưa đủ kết luận không nộp. Mọi
             cặp sinh viên và bài đều cần đối chiếu với Teams trước khi tính
             điểm.

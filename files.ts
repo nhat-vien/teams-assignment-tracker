@@ -11,6 +11,20 @@ export const colors = [
   "8856BF",
   "986820",
 ];
+export function tint(value: unknown) {
+  const k = labels.indexOf(String(value));
+  return (
+    colors[k] ||
+    new Map([
+      ["Có tệp", "16785D"],
+      ["Submitted", "16785D"],
+      ["Working", "A4540A"],
+      ["Chưa thấy tệp", "A4540A"],
+      ["Sửa sau hạn", "A4540A"],
+      ["Sửa trước/bằng hạn", "28669A"],
+    ]).get(String(value))
+  );
+}
 export async function save(data: (string | number)[][][], source: string) {
   const book = new Excel.Workbook();
   data.forEach((table, i) => {
@@ -36,12 +50,12 @@ export async function save(data: (string | number)[][][], source: string) {
     ws.eachRow((r, n) => {
       r.height = 22;
       r.eachCell((c) => {
-        const k = labels.indexOf(String(c.value));
-        if (n === 1 || k >= 0) {
+        const tone = tint(c.value);
+        if (n === 1 || tone) {
           c.fill = {
             type: "pattern",
             pattern: "solid",
-            fgColor: { argb: "FF" + (n === 1 ? "183553" : colors[k]) },
+            fgColor: { argb: "FF" + (n === 1 ? "183553" : tone) },
           };
           c.font = { bold: true, color: { argb: "FFFFFFFF" } };
         }

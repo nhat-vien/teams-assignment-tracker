@@ -135,7 +135,31 @@ export const head = [
   "ID bài",
 ];
 export function tables(rows: Row[], late: number, mssv: boolean) {
-  const tasks = [...new Map(rows.map((r) => [r.aid, r.title])).entries()];
+  const ordered = [...rows].sort(
+    (a, b) =>
+      (isFinite(a.given) ? a.given : a.due) -
+      (isFinite(b.given) ? b.given : b.due),
+  );
+  const tasks = [...new Map(ordered.map((r) => [r.aid, r.title])).entries()];
+  const sp =
+    rows.some((r) => r.evidence) && rows.every((r) => r.evidence && r.k === 6);
+  const points = (r: Row) =>
+    r?.evidence === "Submitted" ? 9 : r?.evidence === "Working" ? 6 : "";
+  const summary = (a: Row[]) => [
+    a.filter((r) => points(r) === 9).length,
+    a.filter((r) => points(r) === 6).length,
+    a.filter((r) => points(r) === "").length,
+  ];
+  const cols = ["Submitted (9)", "Working (6)", "Trống"];
+  function compare(r: Row) {
+    const t = date(r.modified),
+      limit = r.cutoff ?? r.due;
+    return !isFinite(t) || !isFinite(limit)
+      ? "—"
+      : t > limit
+        ? "Sửa sau hạn"
+        : "Sửa trước/bằng hạn";
+  }
   const people = [...new Set(rows.map((r) => r.id))];
   const count = (a: Row[]) =>
     labels.map((_, i) => a.filter((r) => r.k === i).length);
@@ -147,16 +171,21 @@ export function tables(rows: Row[], late: number, mssv: boolean) {
     return [
       a[0].name,
       code(a[0]),
-      a[0].user,
-      ...tasks.map(
-        ([key]) =>
-          a.find((r) => r.aid === key)?.evidence ||
-          labels[a.find((r) => r.aid === key)?.k] ||
-          "—",
+      ...(sp ? [] : [a[0].user]),
+      ...tasks.map(([key]) =>
+        sp
+          ? points(a.find((r) => r.aid === key))
+          : a.find((r) => r.aid === key)?.evidence ||
+            labels[a.find((r) => r.aid === key)?.k] ||
+            "—",
       ),
-      ...c,
-      n ? Math.round((100 * (c[0] + c[1])) / n) + "%" : "—",
-      n ? +((10 * c[0] + late * c[1]) / n).toFixed(2) : "—",
+      ...(sp
+        ? summary(a)
+        : [
+            ...c,
+            n ? Math.round((100 * (c[0] + c[1])) / n) + "%" : "—",
+            n ? +((10 * c[0] + late * c[1]) / n).toFixed(2) : "—",
+          ]),
     ];
   });
   return [
@@ -171,6 +200,8 @@ export function tables(rows: Row[], late: number, mssv: boolean) {
         "SharePoint",
         "Tên tệp",
         "Sửa cuối (VN)",
+        "So sánh giờ sửa (tham khảo)",
+        "Điểm theo tệp",
       ],
       ...rows.map((r) => [
         r.cls,
@@ -194,13 +225,15 @@ export function tables(rows: Row[], late: number, mssv: boolean) {
         r.evidence || "",
         r.names || "",
         r.modified || "",
+        compare(r),
+        points(r),
       ]),
     ],
     [
       [
         "Sinh viên",
         "MSSV",
-        "Tài khoản",
+        ...(sp ? [] : ["Tài khoản"]),
         ...tasks.map(
           ([id, title]) =>
             title +
@@ -208,14 +241,18 @@ export function tables(rows: Row[], late: number, mssv: boolean) {
               ? " (ước tính)"
               : ""),
         ),
-        ...labels,
-        "Tỷ lệ nộp",
-        "Điểm tham khảo",
+        ...(sp ? cols : [...labels, "Tỷ lệ nộp", "Điểm tham khảo"]),
       ],
       ...students,
     ],
     [
-      ["Bài tập", "Hạn nộp", "Nguồn hạn", "Hạn sau gia hạn", ...labels],
+      [
+        "Bài tập",
+        "Hạn nộp",
+        "Nguồn hạn",
+        "Hạn sau gia hạn",
+        ...(sp ? cols : labels),
+      ],
       ...tasks.map(([id, title]) => {
         const a = rows.filter((r) => r.aid === id);
         return [
@@ -223,7 +260,7 @@ export function tables(rows: Row[], late: number, mssv: boolean) {
           fmt(a[0].due) || (a[0].pending === "?" ? "" : a[0].pending),
           a[0].origin || "",
           fmt(a[0].cutoff ?? a[0].due),
-          ...count(a),
+          ...(sp ? summary(a) : count(a)),
         ];
       }),
     ],

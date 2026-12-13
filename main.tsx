@@ -11,7 +11,7 @@ import {
   tables,
   type Row,
 } from "./core.ts";
-import { read, save, colors } from "./files";
+import { read, save, colors, tint } from "./files";
 import { login } from "./graph";
 import "./style.css";
 const views = ["Bài nộp", "Bảng học kỳ", "Theo bài"];
@@ -154,7 +154,7 @@ function App() {
           ...(hasFiles ? [11] : []),
           2,
           3,
-          ...(hasFiles ? [16, 17, 18] : []),
+          ...(hasFiles ? [16, 20, 17, 18, 19] : []),
           4,
           5,
           12,
@@ -447,7 +447,27 @@ function App() {
               </details>
             </section>
           )}
-          <div className="cards">
+          {hasFiles && (
+            <p>
+              <b>
+                {rows.filter((r) => r.evidence === "Submitted").length} lượt 9
+                điểm · {rows.filter((r) => r.evidence === "Working").length}{" "}
+                lượt 6 điểm ·{" "}
+                {
+                  rows.filter(
+                    (r) => !["Submitted", "Working"].includes(r.evidence),
+                  ).length
+                }{" "}
+                lượt trống
+              </b>{" "}
+              · Điểm theo nguồn tệp, độc lập với giờ sửa và hạn nộp. Xem Bảng
+              học kỳ.
+            </p>
+          )}
+          <div
+            className="cards"
+            style={hasFiles ? { display: "none" } : undefined}
+          >
             {["Tất cả", ...labels].map((l, x) => {
               let i = x - 1,
                 n = i < 0 ? rows.length : counts[i];
@@ -464,7 +484,7 @@ function App() {
                   <b>{n}</b>
                   <em
                     style={{
-                      background: colors[i] || "#4087e9",
+                      background: colors[i] ? "#" + colors[i] : "#4087e9",
                       width: (100 * n) / (rows.length || 1) + "%",
                     }}
                   />
@@ -507,7 +527,8 @@ function App() {
                   {table.slice(1).map((r, j) => (
                     <tr key={j}>
                       {columns.map((i) => {
-                        const c = colors[labels.indexOf(String(r[i]))];
+                        const color = tint(r[i]);
+                        const c = color ? "#" + color : "";
                         return (
                           <td key={i}>
                             {c ? (

@@ -76,3 +76,22 @@ export function match(
     }
   return { rows, other };
 }
+export function combine(submitted: Row[], working: Row[]) {
+  return submitted.map((s, i) => {
+    const w = working[i];
+    if (!w || w.id !== s.id || w.aid !== s.aid)
+      throw Error("Hai danh sách không cùng lớp và bài.");
+    if (s.evidence === "Có tệp") return { ...s, evidence: "Submitted" };
+    if (s.evidence !== "Chưa có ZIP" && w.evidence === "Có tệp")
+      return { ...w, evidence: "Working" };
+    return {
+      ...s,
+      evidence:
+        s.evidence === "Chưa có ZIP"
+          ? "Thiếu Submitted"
+          : w.evidence === "Chưa có ZIP"
+            ? "Chờ Working"
+            : "Chưa thấy tệp",
+    };
+  });
+}

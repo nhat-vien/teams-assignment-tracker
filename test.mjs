@@ -92,7 +92,31 @@ assert.deepEqual(prepareRoster([["Email"], ["a@example.org"]]), [
   ["Email"],
   ["a@example.org"],
 ]);
-const spPath="01/Bai tap 21_09/sample.png"
-const spResult=match(roster,[spPath],new Map([["Bai tap 21/09",example.given]]),"Demo",new Map(),new Map([[spPath,Date.parse("2026-09-21T01:53:00Z")]]))
-assert.equal(spResult.rows[0].modified,"21/09/2026 08:53:00")
-assert.equal(resolveDeadline(spResult.rows[0]).k,6)
+const spPath = "01/Bai tap 21_09/sample.png";
+const spResult = match(
+  roster,
+  [spPath],
+  new Map([["Bai tap 21/09", example.given]]),
+  "Demo",
+  new Map(),
+  new Map([[spPath, Date.parse("2026-09-21T01:53:00Z")]]),
+);
+assert.equal(spResult.rows[0].modified, "21/09/2026 08:53:00");
+assert.equal(resolveDeadline(spResult.rows[0]).k, 6);
+import { combine } from "./match.ts";
+const sample = spResult.rows;
+const scores = combine(
+  sample,
+  sample.map((r) => ({ ...r, evidence: "Có tệp" })),
+);
+assert.deepEqual(
+  scores.map((r) => r.evidence),
+  ["Submitted", "Working"],
+);
+assert.deepEqual(
+  tables(scores, 8, true)[0]
+    .slice(1)
+    .map((r) => r[20]),
+  [9, 6],
+);
+assert.equal(tables(combine(sample, sample), 8, true)[0][2][20], "");
