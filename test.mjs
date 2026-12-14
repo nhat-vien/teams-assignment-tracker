@@ -367,3 +367,28 @@ applyReady(viReport, viPlan.data.join("\n"), 2026, {
 });
 assert.equal(points(viReport[0]), 5);
 assert.equal(viReport[0].due, date("27/08/2026 10:00"));
+const cardField = (kind, textContent) => ({
+  textContent,
+  getClientRects: () => [1],
+  matches: (s) => s.includes(kind),
+});
+const titleField = cardField(
+  "assignment-card-title-class-view",
+  "Bai tap 1 25/11",
+);
+const fields = [
+  cardField("date-group-label-date__", "25 thg 11"),
+  titleField,
+  cardField("badge", "53 Sẵn sàng để chấm điểm"),
+  cardField("due", "Đến hạn lúc 15:30"),
+];
+const actualCard = gradeFn({
+  body: { innerText: "" },
+  querySelectorAll: (s) =>
+    s === "*" ? [] : s.startsWith("[data-test") ? [titleField] : fields,
+})();
+assert.deepEqual(actualCard.data, [
+  "Nov 25",
+  "Bai tap 1 25/11",
+  "Due at 3:30 PM",
+]);

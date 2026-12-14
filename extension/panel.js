@@ -37,7 +37,34 @@ async function navigate(title, due) {
           (el.target !== "_blank" &&
             new URL(el.href).origin === location.origin)),
     );
+  const titleSelector = '[data-test="assignment-card-title-class-view"]';
   function tryClick() {
+    if (title) {
+      const matches = Array.from(
+        document.querySelectorAll(titleSelector),
+      ).filter(
+        (el) =>
+          el.getClientRects().length &&
+          clean(el.textContent.normalize("NFC")) === clean(title),
+      );
+      if (matches.length > 1) return false;
+      if (matches.length === 1) {
+        const label = matches[0];
+        for (
+          let node = label.parentElement;
+          node && node !== document.body;
+          node = node.parentElement
+        ) {
+          if (node.querySelectorAll(titleSelector).length !== 1) break;
+          if (!localized(node.innerText).includes(clean(due))) continue;
+          if (label.closest('[aria-disabled="true"],[disabled],form'))
+            return false;
+          label.click();
+          return true;
+        }
+        return false;
+      }
+    }
     const hits = controls().filter((el) => {
       if (!title)
         return /^(?:back(?: to assignments| to ready to grade)?|(?:quay|trở) lại(?: (?:bài tập|danh sách bài tập|trang bài tập))?)$/i.test(
@@ -65,8 +92,12 @@ async function navigate(title, due) {
   if (tryClick()) return true;
   if (!title) return false;
   const containers = new Set();
-  for (const el of controls()) {
-    if (!/Due at /i.test(localized(el.innerText))) continue;
+  for (const el of [
+    ...controls(),
+    ...document.querySelectorAll(titleSelector),
+  ]) {
+    if (!el.matches(titleSelector) && !/Due at /i.test(localized(el.innerText)))
+      continue;
     for (let node = el.parentElement; node; node = node.parentElement) {
       if (
         node.clientHeight &&
@@ -208,19 +239,73 @@ async function scan() {
         "Mở Teams Web và bấm lại biểu tượng tiện ích để cấp quyền đọc tab.",
       );
     if (tab.id !== tabId) throw Error("Mở lại bảng bên từ tab ban đầu.");
-    const list = await chrome.scripting.executeScript({
-      target: { tabId, allFrames: true },
-      func: readGrades,
-      args: [true],
-    });
+    $("grant").hidden = true;
+    const read = async (allFrames, scroll) =>
+      chrome.scripting.executeScript({
+        target: { tabId, allFrames },
+        func: readGrades,
+        args: [scroll],
+      });
+    const main = await read(false, false);
+    let list = [],
+      reason = "";
+    try {
+      list = await read(true, true);
+    } catch (e) {
+      reason = e.message;
+    }
     await guard();
-    const found = list.filter(
+    let found = list.filter(
       (x) => x.result?.kind === "hạn nộp" && x.result.data.length,
     );
-    if (found.length !== 1)
-      throw Error(
-        "Mở Sẵn sàng chấm điểm (Ready to grade) của một lớp. Nếu thiếu quyền, bấm biểu tượng tiện ích → Quét và cuộn danh sách.",
+    if (found.some((x) => x.result.structured))
+      found = found.filter((x) => x.result.structured);
+    if (found.length > 1)
+      throw Error("Có nhiều danh sách bài tập. Chỉ mở một lớp trong tab này.");
+    if (!found.length) {
+      const origins = new Set(
+        [...main, ...list].flatMap((x) => x.result?.frames || []),
       );
+      const denied = [];
+      for (const origin of origins)
+        if (!(await chrome.permissions.contains({ origins: [origin] })))
+          denied.push(origin);
+      if (denied.length) {
+        const button = $("grant");
+        button.hidden = false;
+        button.textContent =
+          "Cho phép đọc " + denied.map((o) => new URL(o).hostname).join(", ");
+        button.onclick = async () => {
+          try {
+            if (await chrome.permissions.request({ origins: denied })) {
+              button.hidden = true;
+              await scan();
+            } else render("Chưa cấp quyền đọc khung. Bấm lại để thử tiếp.");
+          } catch (e) {
+            render(e.message);
+          }
+        };
+        throw Error(
+          "Có khung Microsoft chưa được cấp quyền. Kiểm tra tên miền rồi bấm nút bên dưới để quét lại.",
+        );
+      }
+      const count = [...main, ...list].reduce(
+        (n, x) => Math.max(n, x.result?.titleCount || 0),
+        0,
+      );
+      throw Error(
+        "Đọc " +
+          list.length +
+          " khung, thấy " +
+          count +
+          " tên bài. " +
+          (reason ||
+            (count
+              ? "Chưa ghép được ngày và giờ."
+              : "Chưa thấy thẻ bài tập.")) +
+          " Cuộn lên đầu Sẵn sàng để chấm điểm rồi thử lại.",
+      );
+    }
     const { frameId, result } = found[0];
     if (result.incomplete) throw Error("Chưa cuộn hết danh sách bài.");
     const plan = [];
@@ -306,13 +391,13 @@ async function scan() {
       await waitPage("hạn nộp");
     }
     message =
-      "Đã tạm dừng. Trở về Sẵn sàng chấm điểm (Ready to grade) rồi chọn Tiếp tục.";
+      "Đã tạm dừng. Trở về Sẵn sàng để chấm điểm (Ready to grade) rồi chọn Tiếp tục.";
   } catch (e) {
     message =
       e.message +
       "\n" +
       (job
-        ? "Mở lại Sẵn sàng chấm điểm (Ready to grade) và nhấn Tiếp tục."
+        ? "Mở lại Sẵn sàng để chấm điểm (Ready to grade) và nhấn Tiếp tục."
         : "");
   } finally {
     busy = false;
@@ -354,7 +439,7 @@ async function init() {
   render(
     job
       ? "Đã khôi phục tiến độ trong phiên trình duyệt."
-      : "Chọn Sẵn sàng chấm điểm (Ready to grade) để bắt đầu.",
+      : "Chọn Sẵn sàng để chấm điểm (Ready to grade) để bắt đầu.",
   );
   $("start").disabled = false;
 }

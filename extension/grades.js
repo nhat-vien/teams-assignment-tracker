@@ -155,23 +155,69 @@ function readGrades() {
       ? { kind: "hạn nộp", data: dates }
       : { kind: "Name và Status", data: rows };
   }
-  const options = [parse(document.body?.innerText || "")];
-  if (document.createTreeWalker) {
+  function snapshot() {
+    // Read the individual fields in DOM order, ignoring count badges and weekday labels.
+    const cards = [];
+    let titleCount = 0;
     for (const root of roots) {
-      const walker = document.createTreeWalker(root, 4);
-      const parts = [];
-      while (walker.nextNode()) {
-        const node = walker.currentNode;
-        if (node.data.trim() && node.parentElement?.getClientRects().length)
-          parts.push(node.data);
+      const selector = '[data-test="assignment-card-title-class-view"]';
+      const titles = root.querySelectorAll?.(selector);
+      if (!titles?.length) continue;
+      let date = "",
+        title = "";
+      for (const el of root.querySelectorAll(
+        '[class*="date-group-label-date__"],[id^="groupHeader_"],' +
+          selector +
+          ',[role="presentation"]',
+      )) {
+        if (!el.getClientRects().length) continue;
+        const value = el.textContent
+          .normalize("NFC")
+          .replace(/[\u200b-\u200f\ufeff]/g, "")
+          .replace(/\s+/g, " ")
+          .trim();
+        if (
+          el.matches('[class*="date-group-label-date__"],[id^="groupHeader_"]')
+        ) {
+          date = normalizeLine(value);
+          title = "";
+          continue;
+        }
+        if (el.matches(selector)) {
+          titleCount++;
+          title = value;
+          continue;
+        }
+        if (!title || !date || !/^(?:đến hạn|hết hạn|hạn|due at)/i.test(value))
+          continue;
+        const parsed = parse([date, "TrackerTask", value].join("\n"));
+        if (parsed.kind === "hạn nộp" && parsed.data.length === 3) {
+          cards.push(parsed.data[0], title, parsed.data[2]);
+          title = "";
+        }
       }
-      options.push(parse(parts.join("\n")));
     }
+    if (cards.length)
+      return { kind: "hạn nộp", data: cards, structured: true, titleCount };
+    const options = [parse(document.body?.innerText || "")];
+    if (document.createTreeWalker) {
+      for (const root of roots) {
+        const walker = document.createTreeWalker(root, 4);
+        const parts = [];
+        while (walker.nextNode()) {
+          const node = walker.currentNode;
+          if (node.data.trim() && node.parentElement?.getClientRects().length)
+            parts.push(node.data);
+        }
+        options.push(parse(parts.join("\n")));
+      }
+    }
+    return {
+      ...options.sort((a, b) => b.data.length - a.data.length)[0],
+      titleCount,
+    };
   }
-  const initial = {
-    ...options.sort((a, b) => b.data.length - a.data.length)[0],
-    frames,
-  };
+  const initial = { ...snapshot(), frames };
   if (!arguments[0] || !initial.data.length) return initial;
   return (async () => {
     const roster = initial.kind === "Name và Status";
@@ -211,9 +257,11 @@ function readGrades() {
       }
     }
     const box = [...containers].sort((a, b) => b[1] - a[1])[0]?.[0];
+    let maxTitles = initial.titleCount || 0;
     const seen = new Map(),
       ambiguous = new Set();
     function add(result) {
+      maxTitles = Math.max(maxTitles, result.titleCount || 0);
       if (result.kind !== initial.kind) return;
       const step = roster ? 1 : 3;
       const local = new Set();
@@ -245,7 +293,7 @@ function readGrades() {
           if (location.href !== start || !box.isConnected)
             throw Error("Trang đã đổi trong lúc quét.");
           const before = seen.size;
-          add(readGrades());
+          add(snapshot());
           if (
             report &&
             roster &&
@@ -300,6 +348,7 @@ function readGrades() {
       warning,
       expected,
       incomplete: !!(
+        (!roster && maxTitles > seen.size) ||
         (box && !bottom) ||
         ambiguous.size ||
         (expected && seen.size !== expected)
