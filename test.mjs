@@ -482,13 +482,12 @@ assert.equal(
 // Regression tests for 2.7.7: weeks/months late durations, Returned status, flipped comma names,
 // sanitized SharePoint titles, whitespace-tolerant combineReads, and heading-based title matching.
 const viExtended = scanGrades(
-  "Test, A\nĐã nộp muộn 2 tuần\nTest, B\nĐã nộp trễ 1 tháng 2 ngày\nTest, C\nĐã nộp bài (muộn 22 phút)\nTest, D\nĐã trả lại",
+  "Test, A\nĐã nộp muộn 2 tuần\nTest, B\nĐã nộp trễ 1 tháng 2 ngày\nTest, C\nĐã nộp bài (muộn 22 phút)",
 );
 assert.deepEqual(viExtended.data, [
   "Test, A\tTurned in 2 weeks late",
   "Test, B\tTurned in 1 months 2 days late",
   "Test, C\tTurned in 22 minutes late",
-  "Test, D\tReturned",
 ]);
 assert.equal(points({ k: 1, raw: "Turned in 2 weeks late" }), 2);
 assert.equal(points({ k: 1, raw: "Turned in 1 months 2 days late" }), 2);
@@ -652,3 +651,85 @@ assert.equal(teamsOnlyReport.count, 2);
 assert.deepEqual(teamsOnlyRows.map(points), [9, 5]);
 assert.equal(tables(teamsOnlyRows, 0, true)[1][1].at(-1), 9);
 assert.equal(tables(teamsOnlyRows, 0, true)[1][2].at(-1), 5);
+
+// Regression test for 2.7.9: "Turned in late" (without duration) in status-text- DOM must be accepted.
+const lateRow = {
+  innerText: "Nguyễn Văn, An\nĐã nộp bài muộn",
+  querySelectorAll: (sel) =>
+    sel.includes("status-text-") ? [lateStatusEl] : [],
+};
+const lateStatusEl = {
+  textContent: "Đã nộp bài muộn",
+  innerText: "Đã nộp bài muộn",
+  getClientRects: () => [1],
+  closest: (sel) => (sel.includes("role=\"row\"") ? lateRow : null),
+  parentElement: lateRow,
+  contains: () => false,
+};
+const domLate = gradeFn({
+  body: { innerText: "" },
+  querySelectorAll: (sel) =>
+    sel.includes("status-text-") ? [lateStatusEl] : [],
+})();
+assert.deepEqual(domLate.data, ["Nguyễn Văn, An\tTurned in late"]);
+assert.deepEqual(domLate.unknown, []);
+assert.equal(points({ k: 1, raw: "Turned in 1 years late" }), 2);
+
+// Regression test for 2.7.10: loading header/tab labels ("Cần trả về (55)", "Đã trả bài", "Trạng thái", "Đã nộp") must NOT create fake student rows.
+const loadingPage = scanGrades(
+  "Bài tập 14/10\nCần trả về (55)\nĐã trả bài\nTrạng thái\nĐã nộp\nChưa nộp",
+);
+assert.deepEqual(loadingPage.data, []);
+
+// Regression test for 2.7.11: avatar initials prefix ("BĐ Bùi Hải, Đăng", "Đ Đinh Văn Gia, Bảo")
+// must match DUT Excel names in applyReady, and grades.js must pick the innermost name span.
+const avatarRows = [
+  { name: "Bùi Hải Đăng", title: "Bai tap 1 25/11", k: 6, sub: NaN },
+  { name: "Đinh Văn Gia Bảo", title: "Bai tap 1 25/11", k: 6, sub: NaN },
+];
+const avatarRes = applyReady(avatarRows, "", 2026, {
+  "Bai tap 1 25/11":
+    "BĐ Bùi Hải, Đăng\tTurned in\nĐ Đinh Văn Gia, Bảo\tTurned in 40 minutes late",
+});
+assert.equal(avatarRes.count, 2);
+assert.equal(avatarRes.skipped, 0);
+assert.deepEqual(avatarRows.map(points), [9, 7]);
+const outerCell = {
+  innerText: "BĐ Bùi Hải, Đăng",
+  contains: () => false,
+  compareDocumentPosition: () => 4,
+};
+const innerSpan = {
+  innerText: "Bùi Hải, Đăng",
+  contains: () => false,
+  compareDocumentPosition: () => 4,
+};
+const avatarDomRow = {
+  innerText: "BĐ\nBùi Hải, Đăng\nĐã nộp",
+  querySelectorAll: (sel) =>
+    sel.includes("status-text-") ? [avatarStatusEl] : [outerCell, innerSpan],
+};
+const avatarStatusEl = {
+  textContent: "Đã nộp",
+  innerText: "Đã nộp",
+  getClientRects: () => [1],
+  closest: (sel) => (sel.includes('role="row"') ? avatarDomRow : null),
+  parentElement: avatarDomRow,
+  contains: () => false,
+};
+const domAvatar = gradeFn({
+  body: { innerText: "" },
+  querySelectorAll: (sel) =>
+    sel.includes("status-text-") ? [avatarStatusEl] : [],
+})();
+assert.deepEqual(domAvatar.data, ["Bùi Hải, Đăng\tTurned in"]);
+assert.deepEqual(
+  scanGrades(
+    "Test, A\nĐã nộp bài muộn dưới 1 phút\nTest, B\nĐã nộp bài muộn hơn 2 giờ\nTest, C\nĐã nộp muộn hơn 1 ngày",
+  ).data,
+  [
+    "Test, A\tTurned in 1 minutes late",
+    "Test, B\tTurned in 2 hours 1 minutes late",
+    "Test, C\tTurned in 1 days late",
+  ],
+);

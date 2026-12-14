@@ -71,7 +71,6 @@ function readGrades() {
       return "Turned in";
     if (/^(?:được )?miễn(?: nộp)?$/i.test(s)) return "Excused";
     if (/^(?:đã )?giao lại$/i.test(s)) return "Reassigned";
-    if (/^(?:đã )?trả(?: lại| bài| về)?$/i.test(s)) return "Returned";
     const late =
       s.match(
         /^(?:(?:đã )?(?:nộp|gửi)(?: bài tập| bài)? )?\(?(?:trễ|muộn|chậm)(?: hạn)?[:]?(?: ([^)]+))?\)?\.?$/i,
@@ -80,9 +79,25 @@ function readGrades() {
         /^(?:đã )?(?:nộp|gửi)(?: bài tập| bài)? (.+) (?:trễ|muộn|chậm)\.?$/i,
       );
     if (late) {
-      const duration = (late[1] || "")
-        .toLowerCase()
+      const rawDuration = (late[1] || "").toLowerCase().trim();
+      if (/^(?:dưới|ít hơn)\s*1\s*phút|vài\s*giây/.test(rawDuration))
+        return "Turned in 1 minutes late";
+      const overLong = rawDuration.match(
+        /^(?:hơn|trên)\s*(\d+)\s*(năm|tháng|tuần|ngày|giờ|tiếng)(?:\s|$|[.,)])/,
+      );
+      if (overLong) {
+        const n = +overLong[1],
+          u = overLong[2];
+        if (u === "năm") return "Turned in " + n + " years late";
+        if (u === "tháng") return "Turned in " + n + " months late";
+        if (u === "tuần") return "Turned in " + n + " weeks late";
+        if (u === "ngày") return "Turned in " + n + " days late";
+        if ((u === "giờ" || u === "tiếng") && n >= 2)
+          return "Turned in " + n + " hours 1 minutes late";
+      }
+      const duration = rawDuration
         .replace(/[().]/g, " ")
+        .replace(/năm/g, "years")
         .replace(/tháng/g, "months")
         .replace(/tuần/g, "weeks")
         .replace(/ngày/g, "days")
@@ -94,7 +109,7 @@ function readGrades() {
         .replace(/\s+/g, " ")
         .trim();
       return duration &&
-        /^(?:\d+ (?:months|weeks|days|hours|minutes|seconds)[ ,]*)+$/.test(
+        /^(?:\d+ (?:years|months|weeks|days|hours|minutes|seconds)[ ,]*)+$/.test(
           duration,
         )
         ? "Turned in " + duration + " late"
@@ -110,12 +125,12 @@ function readGrades() {
       .replace(/\r/g, "\n")
       .replace(/(đã (?:nộp|gửi)(?: bài)?)\s*\n\s*(trễ|muộn|chậm)/gi, "$1 $2")
       .replace(
-        /(trễ|muộn|chậm)\s*\n\s*(\d+\s*(?:tháng|tuần|ngày|giờ|tiếng|phút|giây))/gi,
+        /(trễ|muộn|chậm)\s*\n\s*(\d+\s*(?:năm|tháng|tuần|ngày|giờ|tiếng|phút|giây))/gi,
         "$1 $2",
       )
       .replace(/(\d{1,2})\s*\n\s*(thg\.?|tháng)\s*(\d{1,2})/gi, "$1 $2 $3")
       .replace(
-        /Turned in\s+((?:\d+\s*(?:months?|weeks?|days?|hours?|hrs?|minutes?|mins?|seconds?|secs?)[\s,]*)+)late\b/gi,
+        /Turned in\s+((?:\d+\s*(?:years?|months?|weeks?|days?|hours?|hrs?|minutes?|mins?|seconds?|secs?)[\s,]*)+)late\b/gi,
         (_, v) => "Turned in " + v.trim().replace(/\s+/g, " ") + " late",
       )
       .replace(/(\d{1,2})\s*\n\s*(st|nd|rd|th)\b/gi, "$1$2")
@@ -163,13 +178,23 @@ function readGrades() {
         last = "";
         continue;
       }
-      if (
-        last &&
-        /^(Not turned in|Viewed|Turned in(?: .+)? late|Turned in|Late|Excused|Reassigned|Returned)$/i.test(
-          line,
+      const nonName =
+        /^(?:tên|name|trạng thái|status|phản hồi|feedback|điểm|points|tất cả|all|lọc|filter|tìm kiếm|search|cần trả|to return|đã trả|returned|chọn\b|select\b)/i;
+      const statusRe =
+        /^(Not turned in|Viewed|Turned in(?: .+)? late|Turned in|Late|Excused|Reassigned)$/i;
+      if (statusRe.test(line)) {
+        if (
+          last &&
+          !nonName.test(last) &&
+          !statusRe.test(last) &&
+          !/[(（]\s*\d+\s*[)）]/.test(last) &&
+          /[\p{L}]/u.test(last) &&
+          /[, ]/.test(last)
         )
-      )
-        rows.push(last + "\t" + line);
+          rows.push(last + "\t" + line);
+        last = "";
+        continue;
+      }
       last = line;
     }
     return dates.length
@@ -214,8 +239,11 @@ function readGrades() {
             !uiLabel.test(v) &&
             !statusParts.has(normalizeLine(v)),
         );
-      const commaName = beforeNodes.find((v) => /^[^,\n\t]{2,},\s*[^,\n\t]+$/.test(v));
-      if (commaName) return commaName;
+      const commaNames = beforeNodes.filter((v) =>
+        /^[^,\n\t]{2,},\s*[^,\n\t]+$/.test(v),
+      );
+      if (commaNames.length)
+        return commaNames.sort((a, b) => a.length - b.length)[0];
       const fields = (row.innerText || "")
         .split(/[\t\n]+/)
         .map((s) => s.trim().replace(/\s+/g, " "))
@@ -244,11 +272,12 @@ function readGrades() {
         )
           continue;
         visibleStatuses++;
-        const state = normalizeLine(
-          (el.textContent || "").replace(/[\r\n]+/g, " "),
-        );
+        const rawState = (el.textContent || "").replace(/[\r\n]+/g, " ");
+        const state = /^(?:đã )?trả(?: lại| bài| về)?$/i.test(rawState.trim())
+          ? "Returned"
+          : normalizeLine(rawState);
         if (
-          !/^(not turned in|viewed|turned in(?: .+ late)?|late|excused|reassigned|returned)$/i.test(
+          !/^(not turned in|viewed|turned in(?:(?: .+)? late)?|late|excused|reassigned|returned)$/i.test(
             state,
           )
         ) {
@@ -362,7 +391,7 @@ function readGrades() {
     const targets = Array.isArray(target) ? target : [target];
     const lines = page.split(/[\n\t]+/).map(clean);
     const header = lines.findIndex((v) =>
-      /^(?:To return|Cần trả về|Cần trả lại|Để trả lại|Trả lại|Chờ trả lại|Cần trả|Để trả)\b/i.test(
+      /^(?:To return|Cần trả về|Cần trả lại|Để trả lại|Trả lại|Chờ trả lại|Cần trả|Để trả)(?:\s|$|[:：(（])/i.test(
         v,
       ),
     );
@@ -384,7 +413,9 @@ function readGrades() {
         ? headingMatches
         : targets.filter((t) => labels.includes(clean(t)));
     initial.matchesTitle =
-      possible.length === 1 && initial.kind === "Name và Status";
+      possible.length === 1 &&
+      initial.kind === "Name và Status" &&
+      !!(initial.rosterDOM || initial.hasDetailHeader);
     if (initial.matchesTitle) initial.openTitle = possible[0];
   }
   if (!arguments[0] || !initial.data.length) return initial;
@@ -419,7 +450,7 @@ function readGrades() {
         )
       : 0;
     const markers = roster
-      ? /^(?:not turned in|turned in(?: .+ late)?|viewed|late|excused|reassigned|returned)$/i
+      ? /^(?:not turned in|turned in(?:(?: .+)? late)?|viewed|late|excused|reassigned|returned)$/i
       : /^Due at /i;
     const containers = new Map();
     const recordContainer = (startEl) => {
@@ -606,6 +637,7 @@ function readGrades() {
       bottomReached: !box || bottom,
       incomplete: !!(
         (partialRows && !expected) ||
+        (roster && !initial.rosterDOM && !expected && seen.size <= 2) ||
         (!roster && maxTitles > seen.size) ||
         (box && !bottom) ||
         ambiguous.size ||

@@ -35,7 +35,8 @@ function App() {
     [end, to] = useState(""),
     [by, field] = useState("due"),
     [k, filter] = useState(-1);
-  const [drafts, setDrafts] = useState<Record<string, number>>({});
+  const [drafts, setDrafts] = useState<Record<string, number>>({}),
+    [onlyVerify, setOnlyVerify] = useState(false);
   const [proxy, useProxy] = useState(false),
     [delays, setDelays] = useState<Record<string, number>>({}),
     [code, extract] = useState(false);
@@ -47,6 +48,7 @@ function App() {
     from("");
     to("");
     filter(-1);
+    setOnlyVerify(false);
     field("due");
   }
   const [template, setTemplate] = useState<File>(),
@@ -162,7 +164,17 @@ function App() {
     );
   });
   const counts = labels.map((_, i) => rows.filter((r) => r.k === i).length);
-  const selected = rows.filter((r) => k < 0 || r.k === k);
+  const verifyRows = rows.filter((r) => points(r) === "");
+  const untimedLateRows = resolved.filter(
+    (r) =>
+      points(r) === "" &&
+      !r.missingTeams &&
+      (r.k === 1 ||
+        /^(?:turned in late|late|đã nộp muộn)$/i.test((r.raw || "").trim())),
+  );
+  const selected = rows.filter((r) =>
+    onlyVerify ? points(r) === "" : k < 0 || r.k === k,
+  );
   const data = tables(rows, 0, code),
     table = tab === 0 ? tables(selected, 0, code)[0] : data[tab];
   const hasFiles = resolved.some((r) => r.evidence);
@@ -549,10 +561,62 @@ function App() {
                   {resolved.filter((r) => r.missingTeams).length} dòng thiếu
                   Teams ·{" "}
                   {resolved.filter((r) => draft(r) && points(r) === "").length}{" "}
-                  tệp nháp cần chấm.
+                  tệp nháp cần chấm · {verifyRows.length} dòng cần xác minh.
                 </b>{" "}
+                {verifyRows.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOnlyVerify(!onlyVerify);
+                      filter(-1);
+                      view(0);
+                    }}
+                  >
+                    {onlyVerify
+                      ? "Hiện tất cả dòng"
+                      : "Chỉ xem cần xác minh (" + verifyRows.length + ")"}
+                  </button>
+                )}{" "}
                 Nếu thiếu dòng, quét lại rồi dán bổ sung vào đúng bài trước khi
                 xuất DUT.
+              </p>
+            )}
+            {untimedLateRows.length > 0 && (
+              <p>
+                <b>
+                  Có {untimedLateRows.length} lượt Nộp muộn không kèm số phút
+                  (Turned in late):
+                </b>{" "}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = { ...delays };
+                    for (const r of untimedLateRows) next[rowKey(r)] = 121;
+                    setDelays(next);
+                  }}
+                >
+                  Chấm 2đ (&gt;120p) cho tất cả {untimedLateRows.length} lượt
+                </button>{" "}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = { ...delays };
+                    for (const r of untimedLateRows) next[rowKey(r)] = 31;
+                    setDelays(next);
+                  }}
+                >
+                  Chấm 7đ (31p)
+                </button>{" "}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = { ...delays };
+                    for (const r of untimedLateRows) next[rowKey(r)] = 61;
+                    setDelays(next);
+                  }}
+                >
+                  Chấm 5đ (61p)
+                </button>
               </p>
             )}
             {resolved.some((r) => r.evidence === "Submitted") && (
@@ -575,8 +639,9 @@ function App() {
               return (
                 <button
                   key={l}
-                  className={k === i ? "active" : ""}
+                  className={!onlyVerify && k === i ? "active" : ""}
                   onClick={() => {
+                    setOnlyVerify(false);
                     filter(i);
                     view(0);
                   }}

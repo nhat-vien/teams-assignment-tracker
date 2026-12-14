@@ -127,7 +127,7 @@ async function navigate(title, due, alternate = false) {
       )
     )
       return false;
-    return /\b(?:return|trả bài|trả về|cần trả|chấm điểm|grade|delete|xóa|edit|chỉnh sửa|create|tạo|export|xuất|reassign|giao lại|excuse|miễn|submit|post|save|lưu)\b/i.test(
+    return /(?:^|[\s([{-])(?:return|trả bài|trả về|cần trả|chấm điểm|grade|delete|xóa|edit|chỉnh sửa|create|tạo|export|xuất|reassign|giao lại|excuse|miễn|submit|post|save|lưu)(?:$|[\s)\]}:.,!?])/i.test(
       label,
     );
   };
@@ -514,6 +514,7 @@ function combineReads(task, reads, previous) {
   const incomplete = !!(
     blocked.size ||
     mismatch ||
+    (!expected && !latest.rosterDOM && rows.size <= 2) ||
     (expected ? rows.size !== expected : latest.incomplete) ||
     latest.bottomReached === false
   );
@@ -799,7 +800,12 @@ async function scan() {
           (f) => f.result?.kind === kind && f.result.data.length,
         );
         const valid = roster
-          ? candidates.filter((f) => f.result.matchesTitle)
+          ? candidates.filter(
+              (f) =>
+                f.result.matchesTitle &&
+                (f.result.rosterDOM ||
+                  (f.result.hasDetailHeader && f.result.data.length >= 1)),
+            )
           : candidates.filter(
               (f) => f.result.structured || f.frameId === frameId,
             );

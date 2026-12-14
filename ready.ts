@@ -78,20 +78,30 @@ export function applyReady(
       .split(/[\t\n]+/)
       .map((s) => s.trim())
       .filter(Boolean);
+    const resolveRow = (rawName: string) => {
+      const tryMatch = (name: string) => {
+        let found = lookup.get(JSON.stringify([title, norm(name)]));
+        if (!found && name.includes(",")) {
+          const parts = name.split(",");
+          if (parts.length === 2)
+            found = lookup.get(
+              JSON.stringify([title, norm(parts[1] + " " + parts[0])]),
+            );
+        }
+        return found;
+      };
+      const direct = tryMatch(rawName);
+      if (direct) return direct;
+      const stripped = rawName.replace(/^[\p{Lu}]{1,3}\s+/u, "");
+      return stripped !== rawName ? tryMatch(stripped) : undefined;
+    };
     lines.forEach((line, i) => {
       const m = line.match(
         /^(?:(.+?)\s+)??(not turned in|viewed|turned in(?: .+)? late|turned in|late|excused|reassigned|returned)$/i,
       );
       if (!m) return;
       const rawName = m[1] || lines[i - 1] || "";
-      let r = lookup.get(JSON.stringify([title, norm(rawName)]));
-      if (!r && rawName.includes(",")) {
-        const parts = rawName.split(",");
-        if (parts.length === 2)
-          r = lookup.get(
-            JSON.stringify([title, norm(parts[1] + " " + parts[0])]),
-          );
-      }
+      const r = resolveRow(rawName);
       if (!r) {
         skipped++;
         return;

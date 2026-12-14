@@ -4,16 +4,39 @@ import { points, type Row } from "./core.ts";
 export function averages(rows: Row[], decimals: number) {
   const ids = new Map<string, Map<string, number>>();
   const tasks = new Set(rows.map((r) => r.aid));
+  let missingId = 0;
+  const missingScores: string[] = [];
   for (const r of rows) {
     const score = points(r);
-    if (!r.student || score === "")
-      throw Error(
-        "Thiếu MSSV hoặc thiếu dữ liệu điểm. Kiểm tra các dòng cần xác minh và điền phút trễ.",
-      );
+    if (!r.student) {
+      missingId++;
+      continue;
+    }
+    if (score === "") {
+      missingScores.push(r.name + " – " + r.title);
+      continue;
+    }
     if (!ids.has(r.student)) ids.set(r.student, new Map());
     const grades = ids.get(r.student);
     if (grades.has(r.aid)) throw Error("Trùng MSSV và bài tập.");
     grades.set(r.aid, score);
+  }
+  if (missingId || missingScores.length) {
+    const parts = [];
+    if (missingId) parts.push("Thiếu MSSV ở " + missingId + " dòng");
+    if (missingScores.length)
+      parts.push(
+        "Còn " +
+          missingScores.length +
+          " dòng chưa có điểm (" +
+          missingScores.slice(0, 3).join("; ") +
+          (missingScores.length > 3 ? "; …" : "") +
+          ")",
+      );
+    throw Error(
+      parts.join(". ") +
+        ". Bấm nút 'Chỉ xem cần xác minh' bên dưới để kiểm tra hoặc chấm hàng loạt.",
+    );
   }
   const result = new Map<string, number>();
   const unit = 10 ** decimals;
