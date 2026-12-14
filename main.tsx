@@ -585,17 +585,18 @@ function App() {
               <p>
                 <b>
                   Có {untimedLateRows.length} lượt Nộp muộn không kèm số phút
-                  (Turned in late):
+                  (Turned in late — thường trễ vài giây/1 phút):
                 </b>{" "}
                 <button
                   type="button"
+                  className="primary"
                   onClick={() => {
                     const next = { ...delays };
-                    for (const r of untimedLateRows) next[rowKey(r)] = 121;
+                    for (const r of untimedLateRows) next[rowKey(r)] = 1;
                     setDelays(next);
                   }}
                 >
-                  Chấm 2đ (&gt;120p) cho tất cả {untimedLateRows.length} lượt
+                  Chấm 9đ (1p) cho tất cả {untimedLateRows.length} lượt
                 </button>{" "}
                 <button
                   type="button"
@@ -605,7 +606,7 @@ function App() {
                     setDelays(next);
                   }}
                 >
-                  Chấm 7đ (31p)
+                  7đ (31p)
                 </button>{" "}
                 <button
                   type="button"
@@ -615,7 +616,27 @@ function App() {
                     setDelays(next);
                   }}
                 >
-                  Chấm 5đ (61p)
+                  5đ (61p)
+                </button>{" "}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = { ...delays };
+                    for (const r of untimedLateRows) next[rowKey(r)] = 101;
+                    setDelays(next);
+                  }}
+                >
+                  3đ (101p)
+                </button>{" "}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = { ...delays };
+                    for (const r of untimedLateRows) next[rowKey(r)] = 121;
+                    setDelays(next);
+                  }}
+                >
+                  2đ (&gt;120p)
                 </button>
               </p>
             )}
