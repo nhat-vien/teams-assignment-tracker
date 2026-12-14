@@ -23,7 +23,8 @@ export default function Import({
     [busy, wait] = useState(false);
   const [folders, setFolders] = useState<string[]>([]),
     [omit, exclude] = useState<string[]>([]),
-    [direct, mode] = useState(true);
+    [direct, mode] = useState(true),
+    [teamsOnly, setTeamsOnly] = useState(false);
   const [ready, setReady] = useState(""),
     [statuses, setStatuses] = useState<Record<string, string>>({});
   const [manual, setManual] = useState<Record<string, string>>({});
@@ -41,12 +42,26 @@ export default function Import({
       )
         throw Error("Cần tệp _Teams.json từ tiện ích 2.6.");
       const key = (s: string) =>
-        s.normalize("NFC").replaceAll("/", "_").trim().toLowerCase();
+        s
+          .normalize("NFC")
+          .replace(/[\/\\:*?"<>|]/g, "_")
+          .trim()
+          .replace(/\s+/g, " ")
+          .toLowerCase();
+      const looseKey = (s: string) =>
+        s
+          .normalize("NFC")
+          .replace(/[\/\\:*?"<>|_]+/g, " ")
+          .trim()
+          .replace(/\s+/g, " ")
+          .toLowerCase();
       const next = new Map<string, string>(),
         blocks = [];
       const warnings = [];
       for (const t of input.tasks) {
-        const matched = folders.filter((f) => key(f) === key(t.title));
+        let matched = folders.filter((f) => key(f) === key(t.title));
+        if (!matched.length)
+          matched = folders.filter((f) => looseKey(f) === looseKey(t.title));
         if (matched.length !== 1 || next.has(matched[0]))
           throw Error(
             "Không khớp duy nhất bài " +
@@ -98,6 +113,7 @@ export default function Import({
   const [warnings, setWarnings] = useState<string[]>([]);
   async function chooseArchive(f: File) {
     zip(f);
+    setTeamsOnly(false);
     setWarnings([]);
     setReady("");
     setManual({});
@@ -114,6 +130,61 @@ export default function Import({
     try {
       if (f.size > 15000000) throw Error("JSON quá lớn.");
       const input = JSON.parse(await f.text());
+      if (input.format === "Tracker-Teams1") {
+        if (!Array.isArray(input.tasks) || !input.tasks.length)
+          throw Error("Tệp _Teams.json không có bài tập nào.");
+        const nextStatuses: Record<string, string> = {};
+        const blocks: string[] = [];
+        const names: string[] = [];
+        const warns: string[] = [];
+        const seenTitles = new Set<string>();
+        for (const t of input.tasks) {
+          if (
+            typeof t?.title !== "string" ||
+            !t.title.trim() ||
+            !Array.isArray(t.rows) ||
+            !t.rows.length ||
+            typeof t.deadline !== "string"
+          )
+            throw Error("Thiếu dữ liệu bài " + (t?.title || "không rõ tên"));
+          const title = t.title.trim();
+          const normTitle = title
+            .normalize("NFC")
+            .replace(/\s+/g, " ")
+            .toLowerCase();
+          if (seenTitles.has(normTitle))
+            throw Error("Trùng tên bài trong _Teams.json: " + title);
+          seenTitles.add(normTitle);
+          names.push(title);
+          nextStatuses[title] = t.rows.join("\n");
+          blocks.push(t.deadline);
+          warns.push(
+            title +
+              " · " +
+              t.rows.length +
+              "/" +
+              (t.expected || "?") +
+              " dòng" +
+              (t.warning ? " · " + t.warning : ""),
+          );
+        }
+        if (input.group && !cls.trim()) set(String(input.group));
+        setFolders(names);
+        setStatuses(nextStatuses);
+        setReady(blocks.join("\n"));
+        setWarnings(warns);
+        setTeamsOnly(true);
+        mode(true);
+        note(
+          "Đã đọc " +
+            names.length +
+            (input.total ? "/" + input.total : "") +
+            " bài trực tiếp từ _Teams.json" +
+            (input.partial ? " (bản tạm chưa đủ tất cả bài)" : "") +
+            ". Chọn danh sách lớp DUT, kiểm tra năm hạn nộp rồi bấm Đối chiếu lớp.",
+        );
+        return;
+      }
       if (input.format !== "Tracker-SP2") {
         mode(false);
         return;
@@ -163,111 +234,134 @@ export default function Import({
         throw Error("Nhập tên lớp và chọn danh sách sinh viên.");
 
       if (direct && !times.size)
-        throw Error("Chọn StudentWork.json và ít nhất một bài tập.");
+        throw Error(
+          "Chọn StudentWork.json hoặc _Teams.json và ít nhất một bài tập.",
+        );
       if (!times.size || (!direct && (year < 2000 || year > 2100)))
         throw Error("Kiểm tra năm và mẫu bài đăng cùng ngày.");
       const people = await read(roster, true);
       if (people.length * times.size > 30000)
         throw Error("Chia nhỏ theo nhóm bài, tối đa 30.000 dòng.");
-      let pair;
-      if (
-        archive?.name.toLowerCase().endsWith(".json") &&
-        archive.size <= 15000000
-      ) {
-        const input = JSON.parse(await archive.text());
-        if (input.format === "Tracker-SP2") {
-          if (
-            input.complete !== true ||
-            !Array.isArray(input.submitted?.records) ||
-            !Array.isArray(input.working?.records)
-          )
-            throw Error("Thiếu một nguồn. Hãy đọc lại cả hai thư mục.");
-          pair = input;
-        }
-      }
-      async function readSource(archive: File, working: boolean) {
-        if (archive?.size > 300 * 1024 * 1024)
-          throw Error("Chọn ZIP dưới 300 MB.");
-        const modified = new Map<string, number>();
-        const isJSON = archive?.name.toLowerCase().endsWith(".json");
-        if (isJSON) {
-          if (archive.size > 15000000) throw Error("JSON quá lớn.");
-          const input = pair
-            ? {
-                format: "Tracker-SP1",
-                source: working ? "working" : "submitted",
-                records: working
-                  ? pair.working.records
-                  : pair.submitted.records,
-              }
-            : JSON.parse(await archive.text());
-          if (input.partial)
-            throw Error(
-              "Không chấm cả lớp từ dữ liệu một bài. Hãy đọc cả hai thư mục.",
-            );
-          if (
-            (working && input.source !== "working") ||
-            (!working && input.source === "working")
-          )
-            throw Error("Kiểm tra nguồn JSON. Working files cần tiện ích 2.1.");
-          if (input.format !== "Tracker-SP1" || !Array.isArray(input.records))
-            throw Error("Chọn JSON xuất từ tiện ích Teams Tracker.");
-          for (const item of input.records) {
-            if (
-              typeof item.path !== "string" ||
-              item.path.split("/").length !== 3 ||
-              typeof item.modified !== "string" ||
-              !/(Z|[+-]\d\d:\d\d)$/i.test(item.modified) ||
-              !Number.isFinite(Date.parse(item.modified))
-            )
-              throw Error("Đường dẫn hoặc giờ sửa tệp không hợp lệ.");
-            modified.set(item.path, Date.parse(item.modified));
-          }
-        }
-        const files = isJSON
-          ? [...modified.keys()]
-          : archive
-            ? Object.values(
-                (await JSZip.loadAsync(await archive.arrayBuffer())).files,
-              )
-                .filter((f) => !f.dir)
-                .map((f) => f.name)
-            : [];
-        if (archive && !files.length && !isJSON)
-          throw Error("Không tìm thấy tệp trong ZIP.");
-        if (
-          files.some((f) =>
-            f
-              .split("/")
-              .some(
-                (p) =>
-                  p.toLowerCase() ===
-                  (working ? "submitted files" : "working files"),
-              ),
-          )
-        )
-          throw Error("Chọn đúng ô Submitted và Working.");
-        return match(
+      let rows: Row[];
+      let other: string[] = [];
+      if (teamsOnly && direct) {
+        rows = match(
           people,
-          working
-            ? files.map((f) => f.replace(/(^|\/)working files\//i, "$1"))
-            : files,
+          [],
           times,
           cls.trim(),
           deadlines,
-          modified,
-          Boolean(archive),
-          direct,
+          new Map(),
+          false,
+          true,
+        ).rows.map((r) => ({
+          ...r,
+          evidence: "Teams",
+          origin: "Teams · Ready to grade",
+        }));
+      } else {
+        let pair;
+        if (
+          archive?.name.toLowerCase().endsWith(".json") &&
+          archive.size <= 15000000
+        ) {
+          const input = JSON.parse(await archive.text());
+          if (input.format === "Tracker-SP2") {
+            if (
+              input.complete !== true ||
+              !Array.isArray(input.submitted?.records) ||
+              !Array.isArray(input.working?.records)
+            )
+              throw Error("Thiếu một nguồn. Hãy đọc lại cả hai thư mục.");
+            pair = input;
+          }
+        }
+        async function readSource(archive: File, working: boolean) {
+          if (archive?.size > 300 * 1024 * 1024)
+            throw Error("Chọn ZIP dưới 300 MB.");
+          const modified = new Map<string, number>();
+          const isJSON = archive?.name.toLowerCase().endsWith(".json");
+          if (isJSON) {
+            if (archive.size > 15000000) throw Error("JSON quá lớn.");
+            const input = pair
+              ? {
+                  format: "Tracker-SP1",
+                  source: working ? "working" : "submitted",
+                  records: working
+                    ? pair.working.records
+                    : pair.submitted.records,
+                }
+              : JSON.parse(await archive.text());
+            if (input.partial)
+              throw Error(
+                "Không chấm cả lớp từ dữ liệu một bài. Hãy đọc cả hai thư mục.",
+              );
+            if (
+              (working && input.source !== "working") ||
+              (!working && input.source === "working")
+            )
+              throw Error(
+                "Kiểm tra nguồn JSON. Working files cần tiện ích 2.1.",
+              );
+            if (input.format !== "Tracker-SP1" || !Array.isArray(input.records))
+              throw Error("Chọn JSON xuất từ tiện ích Teams Tracker.");
+            for (const item of input.records) {
+              if (
+                typeof item.path !== "string" ||
+                item.path.split("/").length !== 3 ||
+                typeof item.modified !== "string" ||
+                !/(Z|[+-]\d\d:\d\d)$/i.test(item.modified) ||
+                !Number.isFinite(Date.parse(item.modified))
+              )
+                throw Error("Đường dẫn hoặc giờ sửa tệp không hợp lệ.");
+              modified.set(item.path, Date.parse(item.modified));
+            }
+          }
+          const files = isJSON
+            ? [...modified.keys()]
+            : archive
+              ? Object.values(
+                  (await JSZip.loadAsync(await archive.arrayBuffer())).files,
+                )
+                  .filter((f) => !f.dir)
+                  .map((f) => f.name)
+              : [];
+          if (archive && !files.length && !isJSON)
+            throw Error("Không tìm thấy tệp trong ZIP.");
+          if (
+            files.some((f) =>
+              f
+                .split("/")
+                .some(
+                  (p) =>
+                    p.toLowerCase() ===
+                    (working ? "submitted files" : "working files"),
+                ),
+            )
+          )
+            throw Error("Chọn đúng ô Submitted và Working.");
+          return match(
+            people,
+            working
+              ? files.map((f) => f.replace(/(^|\/)working files\//i, "$1"))
+              : files,
+            times,
+            cls.trim(),
+            deadlines,
+            modified,
+            Boolean(archive),
+            direct,
+          );
+        }
+        if (work && !archive)
+          throw Error("Cần Submitted files trước khi chấm Working.");
+        const first = await readSource(archive, false),
+          second = await readSource(pair ? archive : work, true);
+        other = [...first.other, ...second.other].filter(
+          (path) => !direct || !omit.includes(path.split("/")[1]),
         );
+        rows = combine(first.rows, second.rows);
       }
-      if (work && !archive)
-        throw Error("Cần Submitted files trước khi chấm Working.");
-      const first = await readSource(archive, false),
-        second = await readSource(pair ? archive : work, true);
-      const other = [...first.other, ...second.other].filter(
-        (path) => !direct || !omit.includes(path.split("/")[1]),
-      );
-      const rows = combine(first.rows, second.rows);
       const report = direct ? applyReady(rows, ready, year, statuses) : null;
       if (direct)
         for (const r of rows)
@@ -293,12 +387,15 @@ export default function Import({
           people.length +
           " sinh viên • " +
           times.size +
-          " bài • " +
-          rows.filter((r) => ["Submitted", "Working"].includes(r.evidence))
-            .length +
-          " lượt có tệp • " +
-          other.length +
-          " tệp chưa ghép. Kiểm tra số bài và thư mục trước khi xuất.",
+          " bài" +
+          (teamsOnly
+            ? ". Kiểm tra hạn nộp và sĩ số trước khi xuất."
+            : " • " +
+              rows.filter((r) => ["Submitted", "Working"].includes(r.evidence))
+                .length +
+              " lượt có tệp • " +
+              other.length +
+              " tệp chưa ghép. Kiểm tra số bài và thư mục trước khi xuất."),
       );
     } catch (e) {
       note("Chưa thay báo cáo. " + e.message);
@@ -309,9 +406,9 @@ export default function Import({
   return (
     <section>
       <details open>
-        <summary>Chấm điểm từ Student Work</summary>
+        <summary>Chấm điểm từ MS Teams hoặc Student Work</summary>
         <fieldset disabled={busy} onChangeCapture={invalidate}>
-          <strong>1. Chọn bảng điểm DUT và StudentWork.json</strong>
+          <strong>1. Chọn bảng điểm DUT và tệp JSON (_Teams.json hoặc StudentWork.json)</strong>
           <div className="flex">
             <label>
               Tên lớp và học kỳ
@@ -335,7 +432,7 @@ export default function Import({
               />
             </label>
             <label>
-              StudentWork.json hoặc Submitted cũ
+              _Teams.json, StudentWork.json hoặc ZIP cũ
               <input
                 id="archive"
                 type="file"
@@ -366,8 +463,9 @@ export default function Import({
             )}
           </div>
           <p>
-            Trên SharePoint, mở Student Work rồi bấm tiện ích để tải một JSON
-            gồm cả hai thư mục. Không cần mở Teams.
+            Có thể chọn trực tiếp <b>_Teams.json</b> quét từ MS Teams để chấm
+            ngay (không cần SharePoint), hoặc chọn <b>StudentWork.json</b> rồi
+            nhập thêm <b>_Teams.json</b> ở mục 3 để đối chiếu tệp nháp Working.
           </p>
           <label>
             <input
@@ -449,8 +547,8 @@ export default function Import({
                 </label>
               ))}
               {!!folders.length && (
-                <details>
-                  <summary>3. Teams → Ready to grade (tùy chọn)</summary>
+                <details open={teamsOnly}>
+                  <summary>3. Teams → Ready to grade ({teamsOnly ? "đã nạp từ _Teams.json" : "tùy chọn"})</summary>
                   <label>
                     Nhập nhiều bài từ _Teams.json
                     <input

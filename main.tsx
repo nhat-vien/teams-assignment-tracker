@@ -213,7 +213,9 @@ function App() {
                 a,
                 a[0]?.origin === "Thư mục SharePoint"
                   ? "Student Work"
-                  : "Teams Posts",
+                  : a[0]?.origin?.startsWith("Teams")
+                    ? "Teams · Ready to grade"
+                    : "Teams Posts",
               );
               setTemplate(file);
               reportCount(count);
@@ -414,7 +416,11 @@ function App() {
             <button onClick={reset}>Đặt lại</button>
           </section>
           {start && end && start > end && <p>Khoảng ngày không hợp lệ.</p>}
-          <section hidden={source === "Student Work"}>
+          <section
+            hidden={
+              source === "Student Work" || source === "Teams · Ready to grade"
+            }
+          >
             <details>
               <summary>
                 Hạn nộp · {rule.minutes ?? 75} phút từ giờ giao ·{" "}
@@ -549,7 +555,7 @@ function App() {
                 xuất DUT.
               </p>
             )}
-            {hasFiles && (
+            {resolved.some((r) => r.evidence === "Submitted") && (
               <label>
                 <input
                   type="checkbox"

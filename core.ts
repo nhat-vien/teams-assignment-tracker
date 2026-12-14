@@ -65,7 +65,7 @@ export function teamsMinutes(raw: string) {
     .replace(/\s*,\s*|\s+and\s+/g, " ")
     .trim();
   if (
-    !/^(?:\d+\s*(?:days?|hours?|hrs?|minutes?|mins?|seconds?|secs?)\s*)+$/.test(
+    !/^(?:\d+\s*(?:months?|weeks?|days?|hours?|hrs?|minutes?|mins?|seconds?|secs?)\s*)+$/.test(
       tokens,
     )
   )
@@ -73,8 +73,10 @@ export function teamsMinutes(raw: string) {
   let total = 0,
     last = Infinity;
   for (const [, n, u] of tokens.matchAll(/(\d+)\s*([a-z]+)/g)) {
-    const unit = { d: 86400, h: 3600, m: 60, s: 1 }[u[0]];
-    if (unit >= last) return undefined;
+    const unit = u.startsWith("mo")
+      ? 2592000
+      : { w: 604800, d: 86400, h: 3600, m: 60, s: 1 }[u[0]];
+    if (!unit || unit >= last) return undefined;
     last = unit;
     total += Number(n) * unit;
   }

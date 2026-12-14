@@ -478,3 +478,177 @@ assert.equal(
   mergeBackup(sequence, { ...saved, tasks: [part276] }, "Test")[0].incomplete,
   true,
 );
+
+// Regression tests for 2.7.7: weeks/months late durations, Returned status, flipped comma names,
+// sanitized SharePoint titles, whitespace-tolerant combineReads, and heading-based title matching.
+const viExtended = scanGrades(
+  "Test, A\nĐã nộp muộn 2 tuần\nTest, B\nĐã nộp trễ 1 tháng 2 ngày\nTest, C\nĐã nộp bài (muộn 22 phút)\nTest, D\nĐã trả lại",
+);
+assert.deepEqual(viExtended.data, [
+  "Test, A\tTurned in 2 weeks late",
+  "Test, B\tTurned in 1 months 2 days late",
+  "Test, C\tTurned in 22 minutes late",
+  "Test, D\tReturned",
+]);
+assert.equal(points({ k: 1, raw: "Turned in 2 weeks late" }), 2);
+assert.equal(points({ k: 1, raw: "Turned in 1 months 2 days late" }), 2);
+assert.equal(points({ k: 1, raw: "Turned in 22 minutes late" }), 9);
+assert.equal(
+  readyDates("Sep 16\nBài 1: Cài đặt / cấu hình\nDue at 11:40 AM", 2026)(
+    "Bài 1_ Cài đặt _ cấu hình",
+  ),
+  date("16/09/2026 11:40"),
+);
+const flippedRows = [
+  { name: "Nguyễn Văn An", title: "Lab 1", k: 6, sub: NaN },
+  { name: "Trần Thị Bình", title: "Lab 1", k: 6, sub: NaN },
+];
+const flippedRes = applyReady(flippedRows, "", 2026, {
+  "Lab 1": "An, Nguyễn Văn\tTurned in 1 week late\nTrần Thị, Bình\tReturned",
+});
+assert.equal(flippedRes.count, 2);
+assert.equal(points(flippedRows[0]), 2);
+assert.equal(flippedRows[1].raw, "Returned");
+assert.equal(flippedRows[1].missingTeams, false);
+assert.equal(flippedRows[1].k, 6);
+const wsRead1 = {
+  data: ["Nguyễn Văn, An\tTurned in"],
+  incomplete: false,
+  expected: 1,
+  kind: "Name và Status",
+  matchesTitle: true,
+  openTitle: task276.title,
+  warning: "ok",
+};
+const wsRead2 = {
+  ...wsRead1,
+  data: ["Nguyễn Văn,  An\tTurned in"],
+};
+const mergedWs = combineReads(task276, [wsRead1, wsRead2]);
+assert.equal(mergedWs.rows.length, 1);
+assert.equal(mergedWs.incomplete, false);
+const headingMatch = gradeFn({
+  body: {
+    innerText:
+      "Bài tập 1\nBài tập 2\nĐể trả lại (1)\nTest, A\nĐã nộp bài",
+  },
+  querySelectorAll: (sel) =>
+    sel.includes("h1")
+      ? [{ textContent: "Bài tập 2", getClientRects: () => [1] }]
+      : [],
+})(false, null, ["Bài tập 1", "Bài tập 2"]);
+assert.equal(headingMatch.matchesTitle, true);
+assert.equal(headingMatch.openTitle, "Bài tập 2");
+assert.equal(headingMatch.hasDetailHeader, true);
+
+// Regression tests for 2.7.8: automatic back navigation (arrow prefix, data-test, breadcrumb, history, never clicking Return).
+const makeNavigate = (elements, historyObj) =>
+  Function(
+    "document",
+    "location",
+    "window",
+    "history",
+    "MouseEvent",
+    panelSource.slice(
+      panelSource.indexOf("async function navigate"),
+      panelSource.indexOf("const $ ="),
+    ) + ";return navigate",
+  )(
+    {
+      querySelectorAll: (sel) => (sel === "*" ? [] : elements),
+    },
+    { origin: "https://assignments.onenote.com", href: "https://assignments.onenote.com/a" },
+    {},
+    historyObj,
+    class FakeMouseEvent {
+      constructor(type) {
+        this.type = type;
+      }
+    },
+  );
+const mockBtn = (opts) => {
+  let clicked = 0;
+  return {
+    isConnected: true,
+    innerText: opts.text || "",
+    id: opts.id || "",
+    className: opts.className || "",
+    innerHTML: opts.html || "",
+    getClientRects: () => [1],
+    getBoundingClientRect: () => ({
+      top: opts.top ?? 20,
+      left: opts.left ?? 20,
+      width: opts.width ?? 40,
+      height: opts.height ?? 32,
+    }),
+    getAttribute: (k) => opts.attrs?.[k] ?? null,
+    closest: () => null,
+    click: () => clicked++,
+    get clicked() {
+      return clicked;
+    },
+  };
+};
+const backArrowBtn = mockBtn({ text: "← Quay lại" });
+const returnBtn = mockBtn({ text: "Trả bài", attrs: { "aria-label": "Trả bài" } });
+assert.equal(
+  await makeNavigate([returnBtn, backArrowBtn], { length: 2 })("", "", false),
+  true,
+);
+assert.equal(backArrowBtn.clicked, 1);
+assert.equal(returnBtn.clicked, 0);
+const dataTestBack = mockBtn({ attrs: { "data-test": "back-button" } });
+assert.equal(
+  await makeNavigate([returnBtn, dataTestBack], { length: 2 })("", "", false),
+  true,
+);
+assert.equal(dataTestBack.clicked, 1);
+const crumbBtn = mockBtn({ text: "Sẵn sàng để chấm điểm", top: 40, left: 80 });
+assert.equal(
+  await makeNavigate([returnBtn, crumbBtn], { length: 2 })("", "", "breadcrumb"),
+  true,
+);
+assert.equal(crumbBtn.clicked, 1);
+let historyBacked = 0;
+assert.equal(
+  await makeNavigate([returnBtn], {
+    length: 3,
+    back: () => historyBacked++,
+  })("", "", "history"),
+  true,
+);
+assert.equal(historyBacked, 1);
+assert.equal(returnBtn.clicked, 0);
+
+// Regression test: grading directly from _Teams.json (without SharePoint StudentWork.json).
+const teamsOnlyRoster = [
+  { name: "Nguyễn Văn An", id: "101", user: "101@dut", student: "101" },
+  { name: "Trần Thị Bình", id: "102", user: "102@dut", student: "102" },
+];
+const teamsOnlyRows = match(
+  teamsOnlyRoster,
+  [],
+  new Map([["Bài tập 1 27/08", NaN]]),
+  "Chuyên đề 5",
+  new Map(),
+  new Map(),
+  false,
+  true,
+).rows.map((r) => ({
+  ...r,
+  evidence: "Teams",
+  origin: "Teams · Ready to grade",
+}));
+const teamsOnlyReport = applyReady(
+  teamsOnlyRows,
+  "Aug 27\nBài tập 1 27/08\nDue at 10:00 AM",
+  2020,
+  {
+    "Bài tập 1 27/08":
+      "Nguyễn Văn, An\tTurned in\nTrần Thị, Bình\tTurned in 1 hours 15 minutes late",
+  },
+);
+assert.equal(teamsOnlyReport.count, 2);
+assert.deepEqual(teamsOnlyRows.map(points), [9, 5]);
+assert.equal(tables(teamsOnlyRows, 0, true)[1][1].at(-1), 9);
+assert.equal(tables(teamsOnlyRows, 0, true)[1][2].at(-1), 5);

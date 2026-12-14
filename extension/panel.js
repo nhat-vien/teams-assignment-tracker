@@ -1,11 +1,18 @@
 // Inject only in the selected Teams frame. Never click grading controls.
 async function navigate(title, due, alternate = false) {
-  const clean = (s) => (s || "").replace(/\s+/g, " ").trim();
+  const clean = (s) =>
+    String(s || "")
+      .normalize("NFC")
+      .replace(/[\u200b-\u200f\u202a-\u202e\ufeff]/g, "")
+      .replace(/[\u00a0\u202f]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
   const localized = (s) =>
     clean(
-      s
+      String(s || "")
         .normalize("NFC")
-        .replace(/[\u200b-\u200f\ufeff]/g, "")
+        .replace(/[\u200b-\u200f\u202a-\u202e\ufeff]/g, "")
+        .replace(/[\u00a0\u202f]/g, " ")
         .replace(
           /(?:đến hạn|hết hạn|hạn(?: chót)?(?: nộp(?: bài)?)?|đáo hạn|phải nộp)(?:\s+(?:lúc|vào|vào lúc|là))*\s*:?\s*(\d{1,2})[:h]([0-5]\d)(?:[ \t]*(SA|CH|AM|PM|sáng|chiều|tối))?/gi,
           (raw, h, m, period) => {
@@ -23,20 +30,225 @@ async function navigate(title, due, alternate = false) {
           },
         ),
     );
-  const controls = () =>
-    Array.from(
-      document.querySelectorAll(
-        'button,[role=button],a[href],[role=link],[role=listitem],[tabindex="0"]',
-      ),
-    ).filter(
-      (el) =>
-        el.getClientRects().length &&
-        !el.disabled &&
-        el.getAttribute("aria-disabled") !== "true" &&
-        (!el.href ||
-          (el.target !== "_blank" &&
-            new URL(el.href).origin === location.origin)),
+  const unsafeLink = (el) => {
+    const link = el.closest("a[href]");
+    if (!link) return false;
+    try {
+      return (
+        link.target === "_blank" ||
+        new URL(link.href, location.href).origin !== location.origin
+      );
+    } catch {
+      return true;
+    }
+  };
+  const getRoots = () => {
+    const list = [document];
+    for (const root of list) {
+      for (const el of root.querySelectorAll?.("*") || []) {
+        if (el.shadowRoot && !list.includes(el.shadowRoot))
+          list.push(el.shadowRoot);
+      }
+    }
+    return list;
+  };
+  const controls = () => {
+    const out = [];
+    for (const root of getRoots()) {
+      for (const el of root.querySelectorAll?.(
+        'button,[role=button],a[href],[role=link],[role=listitem],[role=tab],[tabindex="0"]',
+      ) || []) {
+        if (
+          el.getClientRects?.().length &&
+          !el.disabled &&
+          el.getAttribute?.("aria-disabled") !== "true" &&
+          (!el.href ||
+            (el.target !== "_blank" &&
+              new URL(el.href, location.href).origin === location.origin))
+        )
+          out.push(el);
+      }
+    }
+    return out;
+  };
+  const clickElement = (el) => {
+    if (!el || !el.isConnected) return false;
+    const rect = el.getBoundingClientRect?.() || {
+      left: 0,
+      top: 0,
+      width: 0,
+      height: 0,
+    };
+    const x = rect.left + rect.width / 2,
+      y = rect.top + rect.height / 2;
+    el.focus?.({ preventScroll: true });
+    for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup"]) {
+      if (!el.isConnected) break;
+      const EventType =
+        type.startsWith("pointer") && typeof PointerEvent !== "undefined"
+          ? PointerEvent
+          : MouseEvent;
+      el.dispatchEvent?.(
+        new EventType(type, {
+          view: window,
+          bubbles: true,
+          composed: true,
+          cancelable: true,
+          button: 0,
+          buttons: type.endsWith("down") ? 1 : 0,
+          clientX: x,
+          clientY: y,
+          pointerType: "mouse",
+          pointerId: 1,
+          isPrimary: true,
+          detail: 1,
+        }),
+      );
+    }
+    if (el.isConnected) el.click?.();
+    return true;
+  };
+  const stripArrows = (s) => clean(s).replace(/^[<‹«←\u2190\u2039\s]+/, "");
+  const isDangerAction = (el) => {
+    const label = clean(
+      [
+        el.getAttribute?.("aria-label"),
+        el.getAttribute?.("title"),
+        el.innerText,
+        el.getAttribute?.("data-test"),
+        el.getAttribute?.("data-tid"),
+      ]
+        .filter(Boolean)
+        .join(" "),
     );
+    if (
+      /^(?:sẵn sàng để chấm điểm|ready to grade)$/i.test(
+        stripArrows(el.getAttribute?.("aria-label") || el.innerText || ""),
+      )
+    )
+      return false;
+    return /\b(?:return|trả bài|trả về|cần trả|chấm điểm|grade|delete|xóa|edit|chỉnh sửa|create|tạo|export|xuất|reassign|giao lại|excuse|miễn|submit|post|save|lưu)\b/i.test(
+      label,
+    );
+  };
+  const tryBack = () => {
+    if (alternate === "history") {
+      if (typeof history !== "undefined" && history.length > 1) {
+        history.back();
+        return true;
+      }
+      return false;
+    }
+    const all = controls().filter(
+      (el) => !el.closest?.("form") && !isDangerAction(el),
+    );
+    const labelOf = (el) =>
+      stripArrows(
+        el.getAttribute?.("aria-label") ||
+          el.getAttribute?.("title") ||
+          el.innerText ||
+          "",
+      );
+    const textOf = (el) => stripArrows(el.innerText || "");
+    const backRe =
+      /^(?:back(?:\s+to\s+(?:assignments|ready to grade|list|class))?|(?:quay|trở)\s+(?:lại|về)(?:\s+(?:bài tập|danh sách(?: bài tập)?|trang bài tập|sẵn sàng để chấm điểm|lớp))?)$/i;
+    const isBackAttr = (el) => {
+      const a = [
+        el.getAttribute?.("data-test"),
+        el.getAttribute?.("data-tid"),
+        el.id,
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      return (
+        /(?:^|[-_])back(?:[-_]|$)|goback|backbutton/.test(a) &&
+        !el.closest?.('[role="row"],tr,[role="dialog"]')
+      );
+    };
+    const isReadyTab = (el) =>
+      /^(?:sẵn sàng để chấm điểm|ready to grade)$/i.test(labelOf(el)) &&
+      el.getAttribute?.("aria-selected") !== "true" &&
+      el.getAttribute?.("aria-current") !== "page";
+    if (alternate === "tab") {
+      const tabs = all.filter(isReadyTab);
+      return tabs.length === 1 ? clickElement(tabs[0]) : false;
+    }
+    if (alternate === "breadcrumb") {
+      const crumbs = all.filter((el) => {
+        const rect = el.getBoundingClientRect?.() || { top: 0, left: 0 };
+        if (rect.top > 240 || rect.left > 600) return false;
+        const l = labelOf(el);
+        const t = textOf(el);
+        return (
+          /^(?:sẵn sàng để chấm điểm|ready to grade|bài tập|assignments)$/i.test(
+            l || t,
+          ) &&
+          el.getAttribute?.("aria-selected") !== "true" &&
+          el.getAttribute?.("aria-current") !== "page"
+        );
+      });
+      const leafCrumbs = crumbs.filter(
+        (el) => !crumbs.some((other) => other !== el && el.contains?.(other)),
+      );
+      if (leafCrumbs.length) {
+        const preferred =
+          leafCrumbs.find((el) =>
+            /sẵn sàng để chấm điểm|ready to grade/i.test(
+              labelOf(el) || textOf(el),
+            ),
+          ) || leafCrumbs[0];
+        return clickElement(preferred);
+      }
+      const iconBack = all.filter((el) => {
+        const rect = el.getBoundingClientRect?.() || {
+          top: 999,
+          left: 999,
+          width: 999,
+          height: 999,
+        };
+        if (
+          rect.top > 180 ||
+          rect.left > 180 ||
+          rect.width > 64 ||
+          rect.height > 64
+        )
+          return false;
+        const meta = [
+          el.getAttribute?.("aria-label"),
+          el.getAttribute?.("title"),
+          el.getAttribute?.("data-icon-name"),
+          el.className,
+          el.innerHTML?.slice(0, 300),
+        ]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
+        return /back|arrow.?left|chevron.?left|navigate.?back/.test(meta);
+      });
+      if (iconBack.length === 1) return clickElement(iconBack[0]);
+      return false;
+    }
+    const hits = all.filter(
+      (el) =>
+        isBackAttr(el) || backRe.test(labelOf(el)) || backRe.test(textOf(el)),
+    );
+    let targets = hits.filter(
+      (el) => !hits.some((other) => other !== el && el.contains?.(other)),
+    );
+    if (targets.length > 1) {
+      const specific = targets.filter(
+        (el) =>
+          isBackAttr(el) ||
+          /(?:assignments|ready to grade|bài tập|danh sách|sẵn sàng)/i.test(
+            labelOf(el) || textOf(el),
+          ),
+      );
+      if (specific.length === 1) targets = specific;
+    }
+    if (targets.length === 1) return clickElement(targets[0]);
+    return false;
+  };
   const titleSelector = '[data-test="assignment-card-title-class-view"]';
   function tryClick() {
     if (title) {
@@ -60,13 +272,16 @@ async function navigate(title, due, alternate = false) {
           if (label.closest('[aria-disabled="true"],[disabled],form'))
             return false;
           const card = label.closest(
-            'button,[role=button],[role=link],[role=listitem],[tabindex="0"],[tabindex="-1"]',
+            'button,[role=button],a[href],[role=link],[role=listitem],[tabindex="0"],[tabindex="-1"]',
           );
           const clickable =
             card && card.querySelectorAll(titleSelector).length === 1
               ? card
               : node;
-          if (clickable.closest("a[href],form,[disabled],[aria-disabled=true]"))
+          if (
+            unsafeLink(clickable) ||
+            clickable.closest("form,[disabled],[aria-disabled=true]")
+          )
             return false;
           label.scrollIntoView({ block: "center", behavior: "instant" });
           if (alternate === "guide") {
@@ -88,12 +303,15 @@ async function navigate(title, due, alternate = false) {
             : top &&
                 clickable.contains(top) &&
                 !top.closest(
-                  "input,select,textarea,[role=menu], [aria-haspopup=menu]",
+                  "input,select,textarea,[role=menu],[aria-haspopup=menu]",
                 ) &&
                 (top === label || label.contains(top) || top === clickable)
               ? top
               : label;
-          if (target.closest("a[href],form,[disabled],[aria-disabled=true]"))
+          if (
+            unsafeLink(target) ||
+            target.closest("form,[disabled],[aria-disabled=true]")
+          )
             return false;
           if (alternate) clickable.focus({ preventScroll: true });
           for (const type of [
@@ -124,17 +342,25 @@ async function navigate(title, due, alternate = false) {
               }),
             );
           }
+          if (alternate && clickable.isConnected) {
+            clickable.dispatchEvent(
+              new KeyboardEvent("keydown", {
+                key: "Enter",
+                code: "Enter",
+                bubbles: true,
+                composed: true,
+                cancelable: true,
+              }),
+            );
+          }
           return true;
         }
         return false;
       }
     }
+    if (!title) return tryBack();
     if (alternate === "guide") return false;
     const hits = controls().filter((el) => {
-      if (!title)
-        return /^(?:back(?: to assignments| to ready to grade)?|(?:quay|trở) lại(?: (?:bài tập|danh sách bài tập|trang bài tập))?)$/i.test(
-          clean(el.getAttribute("aria-label") || el.innerText),
-        );
       const text = localized(el.innerText);
       return (
         text.includes(clean(due)) &&
@@ -151,12 +377,11 @@ async function navigate(title, due, alternate = false) {
       (el) => !hits.some((other) => other !== el && el.contains(other)),
     );
     if (targets.length !== 1) return false;
-    targets[0].click();
-    return true;
+    return clickElement(targets[0]);
   }
   if (tryClick()) return true;
   if (!title) return false;
-  const containers = new Set();
+  const containers = new Map();
   for (const el of [
     ...controls(),
     ...document.querySelectorAll(titleSelector),
@@ -165,25 +390,29 @@ async function navigate(title, due, alternate = false) {
       continue;
     for (let node = el.parentElement; node; node = node.parentElement) {
       if (
-        node.clientHeight &&
+        node.clientHeight > 0 &&
         node.scrollHeight > node.clientHeight + 2 &&
-        (/auto|scroll/.test(getComputedStyle(node).overflowY) ||
-          node === document.scrollingElement)
+        (node === document.scrollingElement ||
+          (node.clientHeight >= 80 &&
+            /auto|scroll|overlay/.test(getComputedStyle(node).overflowY)))
       ) {
-        containers.add(node);
+        containers.set(node, (containers.get(node) || 0) + 1);
         break;
       }
     }
   }
-  if (containers.size !== 1) return false;
-  const box = [...containers][0],
-    old = box.scrollTop;
+  const box = [...containers].sort((a, b) => b[1] - a[1])[0]?.[0];
+  if (!box) return false;
+  const old = box.scrollTop;
   box.scrollTop = 0;
-  for (let i = 0; i < 100 && box.isConnected; i++) {
+  for (let i = 0; i < 160 && box.isConnected; i++) {
     await new Promise((done) => setTimeout(done, 250));
     if (tryClick()) return true;
     if (box.scrollTop + box.clientHeight >= box.scrollHeight - 1) break;
-    box.scrollTop += Math.max(1, Math.floor(box.clientHeight / 2));
+    box.scrollTop += Math.max(
+      40,
+      Math.min(Math.floor(box.clientHeight * 0.35), 260),
+    );
   }
   box.scrollTop = old;
   return false;
@@ -261,15 +490,22 @@ function combineReads(task, reads, previous) {
       .trim()
       .toLowerCase()
       .replace(/\s+/g, " ");
+  const statusOf = (line) =>
+    (line.split("\t")[1] || "")
+      .normalize("NFC")
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, " ");
   for (const r of valid) {
     for (const name of r.ambiguous || []) blocked.add(key(name));
     for (const line of r.data) {
       const k = key(line);
-      if (rows.has(k) && rows.get(k) !== line) blocked.add(k);
+      if (rows.has(k) && statusOf(rows.get(k)) !== statusOf(line))
+        blocked.add(k);
       rows.set(k, line);
     }
   }
-  if (latest.incomplete && previous?.incomplete)
+  if (latest.incomplete && previous?.rows?.length)
     for (const line of previous.rows)
       if (!rows.has(key(line))) rows.set(key(line), line);
   for (const k of blocked) rows.delete(k);
@@ -510,7 +746,8 @@ async function scan() {
         throw Error("Có tên bài trùng. Quét riêng để tránh ghép nhầm.");
       if (
         job &&
-        (job.url !== tab.url || fingerprint(plan) !== fingerprint(job.plan))
+        (new URL(job.url).origin !== new URL(tab.url).origin ||
+          fingerprint(plan) !== fingerprint(job.plan))
       )
         throw Error(
           "Lớp, địa chỉ hoặc hạn đã thay đổi. Kiểm tra đúng lớp trước khi tiếp tục.",
@@ -591,6 +828,17 @@ async function scan() {
           frameId = stillList.frameId;
           render("Teams vẫn ở danh sách. Đang thử mở lại " + task.title);
           await call(navigate, task.title, task.due, true);
+        }
+        if (!roster && details && i === 3) {
+          render("Đang thử quay lại Sẵn sàng để chấm điểm…");
+          await call(navigate, "", "", "breadcrumb").catch(() => false);
+        }
+        if (!roster && details && i === 6) {
+          render("Đang tự động quay lại danh sách bài tập…");
+          await call(navigate, "", "", "history").catch(() => false);
+        }
+        if (!roster && !details && (i === 5 || i === 9)) {
+          await call(navigate, "", "", "tab").catch(() => false);
         }
         if (i >= 12) {
           if (roster && stillList && !details) {
@@ -697,7 +945,7 @@ async function scan() {
       const back = await call(navigate, "", "");
       if (!pendingTasks(job).length) break;
       if (!back)
-        render("Đã lưu. Thầy quay lại danh sách bài tập để tiếp tục tự động.");
+        render("Đã lưu bài. Đang tự động quay lại Sẵn sàng để chấm điểm…");
       if (pendingTasks(job).every((t) => attempted.has(t.title))) break;
       await waitPage("hạn nộp");
     }

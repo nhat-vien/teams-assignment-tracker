@@ -7,7 +7,7 @@ const norm = (v: string) =>
     .replace(/\s+/g, " ")
     .trim()
     .toLowerCase();
-const task = (s: string) => norm(s.replaceAll("/", "_"));
+const task = (s: string) => norm(s.replace(/[\/\\:*?"<>|]/g, "_"));
 export function readyDates(text: string, year: number) {
   const map = new Map<string, number>();
   let current = "",
@@ -80,12 +80,18 @@ export function applyReady(
       .filter(Boolean);
     lines.forEach((line, i) => {
       const m = line.match(
-        /^(?:(.+?)\s+)??(not turned in|viewed|turned in(?: .+)? late|turned in|late|excused|reassigned)$/i,
+        /^(?:(.+?)\s+)??(not turned in|viewed|turned in(?: .+)? late|turned in|late|excused|reassigned|returned)$/i,
       );
       if (!m) return;
-      const r = lookup.get(
-        JSON.stringify([title, norm(m[1] || lines[i - 1] || "")]),
-      );
+      const rawName = m[1] || lines[i - 1] || "";
+      let r = lookup.get(JSON.stringify([title, norm(rawName)]));
+      if (!r && rawName.includes(",")) {
+        const parts = rawName.split(",");
+        if (parts.length === 2)
+          r = lookup.get(
+            JSON.stringify([title, norm(parts[1] + " " + parts[0])]),
+          );
+      }
       if (!r) {
         skipped++;
         return;

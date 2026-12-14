@@ -1,11 +1,19 @@
 function readGrades() {
   const report = arguments[1];
-  const roots = [document];
+  function getRoots() {
+    const list = [document];
+    for (const root of list) {
+      for (const el of root.querySelectorAll?.("*") || []) {
+        if (el.shadowRoot && !list.includes(el.shadowRoot))
+          list.push(el.shadowRoot);
+      }
+    }
+    return list;
+  }
   const frames = [];
-  for (const root of roots) {
-    for (const el of root.querySelectorAll?.("*") || []) {
-      if (el.shadowRoot) roots.push(el.shadowRoot);
-      if (el.tagName === "IFRAME" && el.src && el.getClientRects().length) {
+  for (const root of getRoots()) {
+    for (const el of root.querySelectorAll?.("iframe") || []) {
+      if (el.src && el.getClientRects().length) {
         try {
           const u = new URL(el.src);
           if (
@@ -25,7 +33,12 @@ function readGrades() {
       /^(?:thứ\s*(?:hai|ba|tư|năm|sáu|bảy|[2-7])|chủ\s*nhật|cn|t[2-7])\s*,?\s*/i;
     const suffix =
       /[,\s]*(?:thứ\s*(?:hai|ba|tư|năm|sáu|bảy|[2-7])|chủ\s*nhật|cn|t[2-7])$/i;
-    const s = input.trim().replace(/\s+/g, " ");
+    const s = input
+      .normalize("NFC")
+      .replace(/[\u200b-\u200f\u202a-\u202e\ufeff]/g, "")
+      .replace(/[\u00a0\u202f]/g, " ")
+      .trim()
+      .replace(/\s+/g, " ");
     const stripped = s
       .replace(weekday, "")
       .replace(suffix, "")
@@ -58,24 +71,32 @@ function readGrades() {
       return "Turned in";
     if (/^(?:được )?miễn(?: nộp)?$/i.test(s)) return "Excused";
     if (/^(?:đã )?giao lại$/i.test(s)) return "Reassigned";
+    if (/^(?:đã )?trả(?: lại| bài| về)?$/i.test(s)) return "Returned";
     const late =
       s.match(
-        /^(?:(?:đã )?(?:nộp|gửi)(?: bài tập| bài)? )?(?:trễ|muộn|chậm)(?: hạn)?[:]?(?: (.*))?$/i,
+        /^(?:(?:đã )?(?:nộp|gửi)(?: bài tập| bài)? )?\(?(?:trễ|muộn|chậm)(?: hạn)?[:]?(?: ([^)]+))?\)?\.?$/i,
       ) ||
       s.match(
-        /^(?:đã )?(?:nộp|gửi)(?: bài tập| bài)? (.+) (?:trễ|muộn|chậm)$/i,
+        /^(?:đã )?(?:nộp|gửi)(?: bài tập| bài)? (.+) (?:trễ|muộn|chậm)\.?$/i,
       );
     if (late) {
       const duration = (late[1] || "")
         .toLowerCase()
+        .replace(/[().]/g, " ")
+        .replace(/tháng/g, "months")
+        .replace(/tuần/g, "weeks")
         .replace(/ngày/g, "days")
         .replace(/giờ|tiếng/g, "hours")
         .replace(/phút/g, "minutes")
         .replace(/giây/g, "seconds")
         .replace(/ và /g, " ")
-        .replace(/(\d)([a-z])/g, "$1 $2");
+        .replace(/(\d)([a-z])/g, "$1 $2")
+        .replace(/\s+/g, " ")
+        .trim();
       return duration &&
-        /^(?:\d+ (?:days|hours|minutes|seconds)[ ,]*)+$/.test(duration)
+        /^(?:\d+ (?:months|weeks|days|hours|minutes|seconds)[ ,]*)+$/.test(
+          duration,
+        )
         ? "Turned in " + duration + " late"
         : "Turned in late";
     }
@@ -89,12 +110,12 @@ function readGrades() {
       .replace(/\r/g, "\n")
       .replace(/(đã (?:nộp|gửi)(?: bài)?)\s*\n\s*(trễ|muộn|chậm)/gi, "$1 $2")
       .replace(
-        /(trễ|muộn|chậm)\s*\n\s*(\d+\s*(?:ngày|giờ|tiếng|phút|giây))/gi,
+        /(trễ|muộn|chậm)\s*\n\s*(\d+\s*(?:tháng|tuần|ngày|giờ|tiếng|phút|giây))/gi,
         "$1 $2",
       )
       .replace(/(\d{1,2})\s*\n\s*(thg\.?|tháng)\s*(\d{1,2})/gi, "$1 $2 $3")
       .replace(
-        /Turned in\s+((?:\d+\s*(?:days?|hours?|hrs?|minutes?|mins?|seconds?|secs?)[\s,]*)+)late\b/gi,
+        /Turned in\s+((?:\d+\s*(?:months?|weeks?|days?|hours?|hrs?|minutes?|mins?|seconds?|secs?)[\s,]*)+)late\b/gi,
         (_, v) => "Turned in " + v.trim().replace(/\s+/g, " ") + " late",
       )
       .replace(/(\d{1,2})\s*\n\s*(st|nd|rd|th)\b/gi, "$1$2")
@@ -144,7 +165,7 @@ function readGrades() {
       }
       if (
         last &&
-        /^(Not turned in|Viewed|Turned in(?: .+)? late|Turned in|Late|Excused|Reassigned)$/i.test(
+        /^(Not turned in|Viewed|Turned in(?: .+)? late|Turned in|Late|Excused|Reassigned|Returned)$/i.test(
           line,
         )
       )
@@ -156,10 +177,64 @@ function readGrades() {
       : { kind: "Name và Status", data: rows };
   }
   function snapshot() {
+    const roots = getRoots();
     const rosterLines = [];
     let visibleStatuses = 0;
     const unknown = [];
     const statusSelector = '[class*="status-text-"]';
+    const uiLabel =
+      /^(?:Tên|Name|Trạng thái|Status|Phản hồi|Feedback|Điểm|Points|Chọn\b|Select\b|Xem lịch sử|History|Chưa chấm điểm|Not graded|Không có tệp|No work attached|Nhập phản hồi|Enter feedback|Cần trả về|To return|Đã trả bài|Returned)$/i;
+    const extractName = (row, el, state) => {
+      const statusParts = new Set(
+        (el.innerText || el.textContent || "")
+          .split(/[\t\n]+/)
+          .map((s) => normalizeLine(s))
+          .filter(Boolean),
+      );
+      statusParts.add(state);
+      const beforeNodes = Array.from(
+        row.querySelectorAll("span,[role=gridcell],td,div"),
+      )
+        .filter(
+          (n) =>
+            !el.contains(n) &&
+            !n.contains(el) &&
+            (!n.compareDocumentPosition ||
+              !!(n.compareDocumentPosition(el) & 4)),
+        )
+        .map((n) =>
+          (n.innerText || n.textContent || "").trim().replace(/\s+/g, " "),
+        )
+        .filter(
+          (v) =>
+            v &&
+            v.length < 100 &&
+            !v.includes("\n") &&
+            /[\p{L}]/u.test(v) &&
+            !uiLabel.test(v) &&
+            !statusParts.has(normalizeLine(v)),
+        );
+      const commaName = beforeNodes.find((v) => /^[^,\n\t]{2,},\s*[^,\n\t]+$/.test(v));
+      if (commaName) return commaName;
+      const fields = (row.innerText || "")
+        .split(/[\t\n]+/)
+        .map((s) => s.trim().replace(/\s+/g, " "))
+        .filter(Boolean);
+      const pos = fields.findIndex((v) => normalizeLine(v) === state);
+      const candidates = (pos >= 0 ? fields.slice(0, pos) : fields).filter(
+        (v) =>
+          /[\p{L}]/u.test(v) &&
+          /[, ]/.test(v) &&
+          v.length < 100 &&
+          !uiLabel.test(v) &&
+          !statusParts.has(normalizeLine(v)),
+      );
+      return (
+        candidates.find((v) => /^[^,\n\t]{2,},\s*[^,\n\t]+$/.test(v)) ||
+        candidates[0] ||
+        ""
+      );
+    };
     for (const root of roots) {
       for (const el of root.querySelectorAll?.(statusSelector) || []) {
         if (
@@ -170,49 +245,35 @@ function readGrades() {
           continue;
         visibleStatuses++;
         const state = normalizeLine(
-          el.textContent.normalize("NFC").replace(/[\u200b-\u200f\ufeff]/g, ""),
+          (el.textContent || "").replace(/[\r\n]+/g, " "),
         );
         if (
-          !/^(not turned in|viewed|turned in(?: .+ late)?|late|excused|reassigned)$/i.test(
+          !/^(not turned in|viewed|turned in(?: .+ late)?|late|excused|reassigned|returned)$/i.test(
             state,
           )
         ) {
           unknown.push(state.slice(0, 80));
           continue;
         }
-        for (
-          let row = el.parentElement;
-          row && row !== document.body;
-          row = row.parentElement
-        ) {
-          if (row.querySelectorAll(statusSelector).length !== 1) break;
-          const fields = row.innerText
-            .split(/[\t\n]+/)
-            .map((s) => s.trim().replace(/\s+/g, " "))
-            .filter(Boolean);
-          const pos = fields.findIndex((v) => normalizeLine(v) === state);
-          const name = fields
-            .slice(0, Math.max(0, pos))
-            .reverse()
-            .find(
-              (v) =>
-                /[\p{L}]/u.test(v) &&
-                /[, ]/.test(v) &&
-                !/^Tên$|^Trạng thái$|^Phản hồi$|^Chọn /i.test(v),
-            );
-          const fallback = Array.from(
-            row.querySelectorAll("span,[role=gridcell]"),
-          )
-            .map((n) => n.innerText?.trim())
-            .find(
-              (v) =>
-                v && /^[^,\n\t]{2,},\s*[^,\n\t]+$/.test(v) && v.length < 100,
-            );
-          if (name || fallback) {
-            rosterLines.push((name || fallback) + "\t" + state);
-            break;
+        const semanticRow = el.closest('[role="row"], tr, [role="listitem"]');
+        let studentName = "";
+        if (
+          semanticRow &&
+          semanticRow.querySelectorAll(statusSelector).length === 1
+        )
+          studentName = extractName(semanticRow, el, state);
+        if (!studentName) {
+          for (
+            let row = el.parentElement;
+            row && row !== document.body;
+            row = row.parentElement
+          ) {
+            if (row.querySelectorAll(statusSelector).length !== 1) break;
+            studentName = extractName(row, el, state);
+            if (studentName) break;
           }
         }
+        if (studentName) rosterLines.push(studentName + "\t" + state);
       }
     }
     if (rosterLines.length)
@@ -294,24 +355,41 @@ function readGrades() {
     const clean = (v) =>
       v
         .normalize("NFC")
-        .replace(/[\u200b-\u200f\ufeff]/g, "")
+        .replace(/[\u200b-\u200f\u202a-\u202e\ufeff]/g, "")
+        .replace(/[\u00a0\u202f]/g, " ")
         .trim()
         .replace(/\s+/g, " ");
+    const targets = Array.isArray(target) ? target : [target];
     const lines = page.split(/[\n\t]+/).map(clean);
     const header = lines.findIndex((v) =>
-      /^(?:Cần trả về|To return|Cần trả lại)/i.test(v),
+      /^(?:To return|Cần trả về|Cần trả lại|Để trả lại|Trả lại|Chờ trả lại|Cần trả|Để trả)\b/i.test(
+        v,
+      ),
     );
     initial.hasDetailHeader = header >= 0;
+    const headingTexts = new Set();
+    for (const root of getRoots()) {
+      for (const h of root.querySelectorAll?.(
+        'h1,h2,h3,[role="heading"],[data-test*="title"],[class*="assignment-title"],[class*="header-title"]',
+      ) || []) {
+        if (!h.getClientRects?.().length) continue;
+        const t = clean(h.textContent || "");
+        if (t) headingTexts.add(t);
+      }
+    }
+    const headingMatches = targets.filter((t) => headingTexts.has(clean(t)));
     const labels = lines.slice(0, header >= 0 ? header : undefined);
-    const possible = (Array.isArray(target) ? target : [target]).filter((t) =>
-      labels.includes(clean(t)),
-    );
+    const possible =
+      headingMatches.length === 1
+        ? headingMatches
+        : targets.filter((t) => labels.includes(clean(t)));
     initial.matchesTitle =
       possible.length === 1 && initial.kind === "Name và Status";
     if (initial.matchesTitle) initial.openTitle = possible[0];
   }
   if (!arguments[0] || !initial.data.length) return initial;
   return (async () => {
+    const roots = getRoots();
     const roster = initial.kind === "Name và Status";
     const counts = [page];
     if (roster)
@@ -341,30 +419,43 @@ function readGrades() {
         )
       : 0;
     const markers = roster
-      ? /^(?:not turned in|turned in(?: .+ late)?|viewed|late|excused|reassigned)$/i
+      ? /^(?:not turned in|turned in(?: .+ late)?|viewed|late|excused|reassigned|returned)$/i
       : /^Due at /i;
     const containers = new Map();
-    for (const root of roots) {
-      const walker = document.createTreeWalker(root, 4);
-      while (walker.nextNode()) {
-        const value = walker.currentNode.data.trim();
+    const recordContainer = (startEl) => {
+      let el = startEl;
+      while (el) {
         if (
-          !markers.test(normalizeLine(value)) &&
-          !(!roster && /^(?:đến hạn|hết hạn|hạn|đáo hạn|phải nộp)/i.test(value))
-        )
-          continue;
-        let el = walker.currentNode.parentElement;
-        while (el) {
+          el.clientHeight > 0 &&
+          el.scrollHeight > el.clientHeight + 2 &&
+          (el === document.scrollingElement ||
+            (el.clientHeight >= 80 &&
+              /auto|scroll|overlay/.test(getComputedStyle(el).overflowY)))
+        ) {
+          containers.set(el, (containers.get(el) || 0) + 1);
+          break;
+        }
+        el = el.parentElement || el.getRootNode?.().host;
+      }
+    };
+    for (const root of roots) {
+      for (const el of root.querySelectorAll?.(
+        roster
+          ? '[class*="status-text-"]'
+          : '[data-test="assignment-card-title-class-view"]',
+      ) || []) {
+        if (el.getClientRects?.().length) recordContainer(el.parentElement);
+      }
+      if (document.createTreeWalker) {
+        const walker = document.createTreeWalker(root, 4);
+        while (walker.nextNode()) {
+          const value = walker.currentNode.data.trim();
           if (
-            el.clientHeight > 0 &&
-            el.scrollHeight > el.clientHeight + 2 &&
-            (el === document.scrollingElement ||
-              /auto|scroll|overlay/.test(getComputedStyle(el).overflowY))
-          ) {
-            containers.set(el, (containers.get(el) || 0) + 1);
-            break;
-          }
-          el = el.parentElement || el.getRootNode().host;
+            !markers.test(normalizeLine(value)) &&
+            !(!roster && /^(?:đến hạn|hết hạn|hạn|đáo hạn|phải nộp)/i.test(value))
+          )
+            continue;
+          recordContainer(walker.currentNode.parentElement);
         }
       }
     }
@@ -386,10 +477,19 @@ function readGrades() {
         const chunk = result.data.slice(i, i + step);
         const key = (roster ? chunk[0].split("\t")[0] : chunk.join("\n"))
           .normalize("NFC")
-          .toLowerCase();
+          .trim()
+          .toLowerCase()
+          .replace(/\s+/g, " ");
+        const statusVal = roster
+          ? (chunk[0].split("\t")[1] || "").trim().toLowerCase()
+          : "";
+        const prevStatus =
+          roster && seen.has(key)
+            ? (seen.get(key)[0].split("\t")[1] || "").trim().toLowerCase()
+            : "";
         if (
           roster &&
-          (local.has(key) || (seen.has(key) && seen.get(key)[0] !== chunk[0]))
+          (local.has(key) || (seen.has(key) && prevStatus !== statusVal))
         )
           ambiguous.add(key);
         local.add(key);
@@ -398,38 +498,45 @@ function readGrades() {
     }
     add(initial);
     const allRendered =
-      expected > 0 && initial.rosterDOM && initial.visibleStatuses === expected;
+      expected > 0 &&
+      initial.rosterDOM &&
+      seen.size === expected &&
+      !ambiguous.size &&
+      !partialRows;
     let bottom = !!allRendered;
     if (box && !allRendered) {
       const old = box.scrollTop;
       const start = location.href;
       const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+      const reportProgress = async (before) => {
+        if (
+          report &&
+          roster &&
+          seen.size !== before &&
+          typeof chrome !== "undefined" &&
+          chrome.runtime?.sendMessage
+        ) {
+          const stop = await chrome.runtime
+            .sendMessage({
+              type: "tracker-progress",
+              report,
+              count: seen.size,
+              expected,
+            })
+            .catch(() => true);
+          if (stop) throw Error("Đã dừng quét.");
+        }
+      };
       try {
         box.scrollTop = 0;
         let stable = 0;
-        for (let i = 0; i < 140; i++) {
-          await wait(stable ? 480 : 280);
+        for (let i = 0; i < 260; i++) {
+          await wait(i === 0 ? 350 : stable ? 480 : 280);
           if (location.href !== start || !box.isConnected)
             throw Error("Trang đã đổi trong lúc quét.");
           const before = seen.size;
           add(snapshot());
-          if (
-            report &&
-            roster &&
-            seen.size !== before &&
-            typeof chrome !== "undefined" &&
-            chrome.runtime?.sendMessage
-          ) {
-            const stop = await chrome.runtime
-              .sendMessage({
-                type: "tracker-progress",
-                report,
-                count: seen.size,
-                expected,
-              })
-              .catch(() => true);
-            if (stop) throw Error("Đã dừng quét.");
-          }
+          await reportProgress(before);
           if (expected > 0 && seen.size === expected && !ambiguous.size) {
             bottom = true;
             break;
@@ -442,7 +549,26 @@ function readGrades() {
             }
           } else {
             stable = 0;
-            box.scrollTop += Math.max(1, Math.floor(box.clientHeight * 0.55));
+            box.scrollTop += Math.max(
+              40,
+              Math.min(Math.floor(box.clientHeight * 0.35), 260),
+            );
+          }
+        }
+        if (bottom && roster && expected > 0 && seen.size < expected) {
+          const backStep = Math.max(
+            30,
+            Math.min(Math.floor(box.clientHeight * 0.25), 180),
+          );
+          for (let i = 0; i < 200 && box.scrollTop > 0; i++) {
+            box.scrollTop = Math.max(0, box.scrollTop - backStep);
+            await wait(320);
+            if (location.href !== start || !box.isConnected)
+              throw Error("Trang đã đổi trong lúc quét.");
+            const before = seen.size;
+            add(snapshot());
+            await reportProgress(before);
+            if (seen.size === expected && !ambiguous.size) break;
           }
         }
       } finally {
