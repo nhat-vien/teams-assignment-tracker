@@ -251,7 +251,7 @@ for (const [minute, exact, after] of [
   assert.equal(points({ ...row, sub: row.sub + 1 }), after);
   assert.equal(scale(minute + 1 / 60), after);
 }
-assert.equal(points({ k: 1, raw: "Turned in late" }), "");
+assert.equal(points({ k: 1, raw: "Turned in late" }), 9);
 assert.equal(points({ k: 6, raw: "Turned in" }), 9);
 assert.equal(
   points({

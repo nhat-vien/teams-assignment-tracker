@@ -436,7 +436,9 @@ export function grade(r?: Row): {
     return { score: 9, source: "Đúng giờ" };
   if (r.k === 2) return { score: 0, source: "Không nộp" };
   if (r.k === 3) return missing;
-  if (r.k === 1 || /^(turned in late|late)$/.test(raw)) return missing;
+  if (/^(turned in late|late|đã nộp muộn)$/.test(raw))
+    return { score: 9, source: "Turned in late · ≤1 phút" };
+  if (r.k === 1) return missing;
   if (raw === "turned in")
     return { score: 9, source: "Turned in · chưa có giờ" };
   if (r.evidence === "Submitted") {
