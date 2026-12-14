@@ -416,3 +416,35 @@ assert.equal(
   })(false, null, "Bai tap 1 25/11").matchesTitle,
   true,
 );
+const panelSource = fs.readFileSync("extension/panel.js", "utf8");
+const { pendingTasks, mergeBackup } = Function(
+  panelSource.slice(
+    panelSource.indexOf("function pendingTasks"),
+    panelSource.indexOf("const channel ="),
+  ) + ";return {pendingTasks,mergeBackup}",
+)();
+const sequence = ["A", "B", "C", "D"].map((title) => ({
+  title,
+  deadline: "Nov 25\n" + title + "\nDue at 3:30 PM",
+}));
+const saved = {
+  format: "Tracker-Teams1",
+  group: "Test",
+  total: 4,
+  tasks: sequence.slice(0, 2).map((t) => ({ ...t, rows: ["Test, A\tViewed"] })),
+};
+const restored = mergeBackup(sequence, saved, "Test");
+assert.throws(() => mergeBackup(sequence, saved, "Other"));
+assert.throws(() =>
+  mergeBackup(
+    sequence,
+    { ...saved, tasks: [saved.tasks[0], saved.tasks[0]] },
+    "Test",
+  ),
+);
+assert.deepEqual(
+  pendingTasks({ plan: sequence, tasks: [...restored, sequence[3]] }),
+  [sequence[2]],
+);
+const stateVN = vnState(false, null, ["A", "B", "Bài tập 1 11/11/2026"]);
+assert.equal(stateVN.openTitle, "Bài tập 1 11/11/2026");

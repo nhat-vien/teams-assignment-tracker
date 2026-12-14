@@ -197,6 +197,45 @@ let job = null,
   cancelled = false,
   key,
   tabId;
+let currentTitle = "";
+function pendingTasks(job) {
+  const done = new Set(job.tasks.map((t) => t.title));
+  return job.plan.filter((t) => !done.has(t.title));
+}
+function mergeBackup(plan, input, group) {
+  if (
+    input?.format !== "Tracker-Teams1" ||
+    input.group !== group ||
+    !Array.isArray(input.tasks) ||
+    !input.tasks.length ||
+    input.total !== plan.length
+  )
+    throw Error("Tệp tạm không khớp tên lớp hoặc tổng số bài.");
+  const unique = new Set();
+  return input.tasks.map((t) => {
+    const task = plan.find(
+      (p) => p.title === t.title && p.deadline === t.deadline,
+    );
+    if (
+      !task ||
+      unique.has(t.title) ||
+      !Array.isArray(t.rows) ||
+      !t.rows.length ||
+      t.rows.some((row) => typeof row !== "string" || !row.includes("\t")) ||
+      (t.expected && t.rows.length !== t.expected)
+    )
+      throw Error(
+        "Không thể xác minh bài trong tệp tạm. Kiểm tra tên bài, hạn và sĩ số.",
+      );
+    unique.add(t.title);
+    return {
+      ...task,
+      rows: t.rows,
+      expected: Number(t.expected) || 0,
+      warning: String(t.warning || "Đã khôi phục"),
+    };
+  });
+}
 const channel = crypto.randomUUID();
 chrome.runtime?.onMessage?.addListener((event, sender, reply) => {
   if (
@@ -207,7 +246,7 @@ chrome.runtime?.onMessage?.addListener((event, sender, reply) => {
     return;
   if (busy && !paused && !cancelled)
     $("msg").textContent =
-      (job?.plan[job.tasks.length]?.title || "") +
+      currentTitle +
       " · " +
       event.count +
       "/" +
@@ -221,6 +260,14 @@ function render(message) {
   const done = job?.tasks.length || 0,
     total = job?.plan.length || 0;
   const complete = total > 0 && done === total;
+  $("restore").hidden = !!job || busy;
+  $("remaining").textContent = job
+    ? "Còn lại · " +
+      pendingTasks(job)
+        .map((t) => t.title)
+        .join(" · ")
+    : "";
+  $("remaining").hidden = !job || complete;
   $("group").disabled = busy || !!job;
   $("start").hidden = !!job || busy;
   $("resume").hidden = !job || busy || complete;
@@ -309,7 +356,7 @@ async function scan() {
       chrome.scripting.executeScript({
         target: { tabId, allFrames },
         func: readGrades,
-        args: [scroll, null, job?.plan[job.tasks.length]?.title || ""],
+        args: [scroll, null, job?.plan.map((t) => t.title) || ""],
       });
     const main = await read(false, false);
     let list = [],
@@ -332,6 +379,13 @@ async function scan() {
       : [];
     let manual = opened.length === 1;
     if (manual) found = [opened[0]];
+    if (
+      !found.length &&
+      list.some((f) => f.result?.rosterDOM || f.result?.hasDetailHeader)
+    )
+      throw Error(
+        "Đang ở bảng sinh viên nhưng chưa ghép được tên bài. Quay lại danh sách của đúng lớp để đối chiếu.",
+      );
     if (!found.length) {
       const origins = new Set(
         [...main, ...list].flatMap((x) => x.result?.frames || []),
@@ -395,7 +449,28 @@ async function scan() {
         throw Error(
           "Lớp, địa chỉ hoặc hạn đã thay đổi. Kiểm tra đúng lớp trước khi tiếp tục.",
         );
-      job ??= { group, url: tab.url, plan, tasks: [] };
+      if (!job) {
+        const file = $("backup").files[0];
+        let tasks = [];
+        if (file) {
+          if (file.size > 15000000) throw Error("Tệp tạm quá lớn.");
+          tasks = mergeBackup(plan, JSON.parse(await file.text()), group);
+          if (
+            !confirm(
+              "Khôi phục " +
+                tasks.length +
+                "/" +
+                plan.length +
+                " bài của " +
+                group +
+                "? Kiểm tra đúng lớp và học kỳ.",
+            )
+          )
+            throw Error("Đã dừng khôi phục.");
+        }
+        job = { group, url: tab.url, plan, tasks };
+        $("backup").value = "";
+      }
       await store.set({ [key]: job });
     }
     const call = async (func, ...args) => {
@@ -427,7 +502,10 @@ async function scan() {
             );
         if (valid.length === 1) {
           frameId = valid[0].frameId;
-          if (roster) await sleep(500);
+          if (roster) {
+            await sleep(500);
+            return valid[0].result.openTitle;
+          }
           return;
         }
         const counts = frames.map((f) => f.result?.visibleStatuses || 0);
@@ -481,13 +559,39 @@ async function scan() {
           : "Chưa trở về danh sách bài tập.",
       );
     }
+    const attempted = new Set();
+    const missed = [];
     while (job.tasks.length < job.plan.length) {
       if (paused) break;
-      const task = job.plan[job.tasks.length];
-      render("Đang mở bài " + (job.tasks.length + 1) + " · " + task.title);
-      if (!manual) await call(navigate, task.title, task.due);
+      let task = manual
+        ? job.plan.find((t) => t.title === result.openTitle)
+        : pendingTasks(job).find((t) => !attempted.has(t.title));
+      if (!task)
+        throw Error(
+          "Còn thiếu " +
+            pendingTasks(job).length +
+            " bài. Nhấn Tiếp tục để thử lại. " +
+            missed.join(" · "),
+        );
+      currentTitle = task.title;
+      if (!manual) {
+        attempted.add(task.title);
+        render("Đang mở " + task.title);
+        await call(navigate, task.title, task.due);
+      }
       manual = false;
-      await waitPage("Name và Status", task);
+      const actual = await waitPage("Name và Status", task);
+      const openedTask = job.plan.find((t) => t.title === actual);
+      if (!openedTask) throw Error("Tên bài chưa khớp với danh sách.");
+      if (job.tasks.some((t) => t.title === actual)) {
+        render(actual + " đã lưu. Đang trở về danh sách.");
+        await call(navigate, "", "");
+        await waitPage("hạn nộp");
+        continue;
+      }
+      task = openedTask;
+      currentTitle = actual;
+      attempted.add(actual);
       render("Đang cuộn danh sách · " + task.title);
       let r = await call(readGrades, true, channel, task.title);
       if (r.incomplete || !r.data.length) {
@@ -500,16 +604,15 @@ async function scan() {
         r.kind !== "Name và Status" ||
         !r.data.length ||
         r.incomplete
-      )
-        throw Error(
-          task.title +
-            " · " +
-            r.data.length +
-            "/" +
-            (r.expected || "?") +
-            " dòng. " +
-            (r.warning || "Chưa đủ dữ liệu."),
+      ) {
+        missed.push(
+          task.title + " · " + r.data.length + "/" + (r.expected || "?"),
         );
+        render("Chưa đủ dữ liệu, giữ lại để quét sau · " + task.title);
+        if (r.matchesTitle) await call(navigate, "", "");
+        await waitPage("hạn nộp");
+        continue;
+      }
       job.tasks.push({
         ...task,
         rows: r.data,
@@ -554,6 +657,29 @@ async function scan() {
     render(message);
   }
 }
+$("backup").onchange = async () => {
+  const file = $("backup").files[0];
+  if (!file) return;
+  try {
+    if (file.size > 15000000) throw Error();
+    const input = JSON.parse(await file.text());
+    if (
+      input.format !== "Tracker-Teams1" ||
+      !input.group ||
+      !input.tasks?.length
+    )
+      throw Error();
+    $("group").value = input.group;
+    render(
+      "Đã chọn " +
+        input.tasks.length +
+        " bài. Mở đúng lớp tại Sẵn sàng để chấm điểm rồi bấm Bắt đầu quét.",
+    );
+  } catch {
+    $("backup").value = "";
+    render("Chọn tệp _partial_Teams.json đã tải tạm.");
+  }
+};
 $("start").onclick = $("resume").onclick = scan;
 $("pause").onclick = () => {
   paused = true;

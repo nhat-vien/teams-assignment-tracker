@@ -91,7 +91,7 @@
     }
   </style>
   <header>
-    <small>TEAMS TRACKER　/　2.7.4</small>
+    <small>TEAMS TRACKER　/　2.7.5</small>
     <h1>Quét toàn bộ học kỳ</h1>
     Bài tập → Sẵn sàng để chấm điểm
   </header>
@@ -102,6 +102,10 @@
       Giữ tab Teams của lớp đang mở. Tiện ích sẽ lần lượt mở từng bài và trở về
       danh sách.
     </p>
+    <div id="restore">
+      <label for="backup">Khôi phục từ JSON tạm (tùy chọn)</label
+      ><input id="backup" type="file" accept=".json" />
+    </div>
     <button id="start">Bắt đầu quét</button
     ><button id="resume" hidden>Tiếp tục</button
     ><button id="pause" hidden>Tạm dừng</button
@@ -114,6 +118,7 @@
     <button id="grant" hidden>Cho phép đọc khung</button>
     <button id="save" hidden>Tải JSON</button>
     <ol id="log"></ol>
+    <small id="remaining" hidden></small>
   </section>
   <section>
     <strong>Đối chiếu tệp nháp</strong>

@@ -274,7 +274,10 @@ function readGrades() {
   }
   const initial = { ...snapshot(), frames };
   const target = arguments[2];
-  const page = document.body?.innerText || "";
+  const page = (document.body?.innerText || "")
+    .normalize("NFC")
+    .replace(/[\u200b-\u200f\u202a-\u202e\ufeff]/g, "")
+    .replace(/[\u00a0\u202f]/g, " ");
   if (target) {
     const clean = (v) =>
       v
@@ -287,18 +290,21 @@ function readGrades() {
       /^(?:Cần trả về|To return|Cần trả lại)/i.test(v),
     );
     initial.hasDetailHeader = header >= 0;
+    const labels = lines.slice(0, header >= 0 ? header : undefined);
+    const possible = (Array.isArray(target) ? target : [target]).filter((t) =>
+      labels.includes(clean(t)),
+    );
     initial.matchesTitle =
-      lines
-        .slice(0, header >= 0 ? header : undefined)
-        .includes(clean(target)) && initial.kind === "Name và Status";
+      possible.length === 1 && initial.kind === "Name và Status";
+    if (initial.matchesTitle) initial.openTitle = possible[0];
   }
   if (!arguments[0] || !initial.data.length) return initial;
   return (async () => {
     const roster = initial.kind === "Name và Status";
     const expected = roster
       ? Number(
-          document.body.innerText.match(
-            /(?:To return|Cần trả về|Cần trả lại|Để trả lại|Trả lại|Chờ trả lại|Cần trả|Để trả)\s*:?\s*\(\s*(\d+)\s*\)/i,
+          page.match(
+            /(?:To return|Cần trả về|Cần trả lại|Để trả lại|Trả lại|Chờ trả lại|Cần trả|Để trả)\s*[:：]?\s*[(（]\s*(\d+)\s*[)）]/i,
           )?.[1] || 0,
         )
       : 0;
