@@ -1,5 +1,6 @@
-import { readyDates, applyReady } from "./ready.ts";
-import { fmt, date } from "./core.ts";
+import { readyDates, applyReady, readyStatus } from "./ready.ts";
+import { dutScope, scanCoverage, titleKey, type DutScope } from "./coverage.ts";
+import { fmt, date, isNotTurnedIn } from "./core.ts";
 import React, { useState } from "react";
 import JSZip from "jszip";
 import { posts, type Row } from "./core.ts";
@@ -10,7 +11,7 @@ export default function Import({
   invalidate,
 }: {
   invalidate: () => void;
-  accept: (rows: Row[], file: File, unmatched: number) => void;
+  accept: (rows: Row[], file: File, unmatched: number, scope: DutScope) => void;
 }) {
   const [cls, set] = useState(""),
     [year, y] = useState(new Date().getFullYear()),
@@ -27,6 +28,7 @@ export default function Import({
     [teamsOnly, setTeamsOnly] = useState(false);
   const [ready, setReady] = useState(""),
     [statuses, setStatuses] = useState<Record<string, string>>({});
+  const [scan, setScan] = useState<ReturnType<typeof scanCoverage>>();
   const [manual, setManual] = useState<Record<string, string>>({});
   const dueFor = readyDates(ready, year);
   async function importBatch(file: File) {
@@ -41,6 +43,7 @@ export default function Import({
         !input.tasks.length
       )
         throw Error("Cần tệp _Teams.json từ tiện ích 2.6.");
+      const coverage = scanCoverage(input);
       const key = (s: string) =>
         s
           .normalize("NFC")
@@ -48,33 +51,41 @@ export default function Import({
           .trim()
           .replace(/\s+/g, " ")
           .toLowerCase();
-      const looseKey = (s: string) =>
-        s
-          .normalize("NFC")
-          .replace(/[\/\\:*?"<>|_]+/g, " ")
-          .trim()
-          .replace(/\s+/g, " ")
-          .toLowerCase();
+      const inventory = [...folders];
       const next = new Map<string, string>(),
         blocks = [];
       const warnings = [];
-      for (const t of input.tasks) {
-        let matched = folders.filter((f) => key(f) === key(t.title));
+      const canonical = (title: string) => {
+        let matched = inventory.filter((f) => key(f) === key(title));
         if (!matched.length)
-          matched = folders.filter((f) => looseKey(f) === looseKey(t.title));
-        if (matched.length !== 1 || next.has(matched[0]))
-          throw Error(
-            "Không khớp duy nhất bài " +
-              t.title +
-              ". Kiểm tra lớp trước khi nhập.",
-          );
+          matched = inventory.filter((f) => titleKey(f) === titleKey(title));
+        if (matched.length > 1) throw Error("Không khớp duy nhất bài " + title);
+        if (matched.length) return matched[0];
+        inventory.push(title);
+        return title;
+      };
+      if (
+        folders.length &&
+        !coverage.titles.some((title) =>
+          folders.some((folder) => titleKey(folder) === titleKey(title)),
+        )
+      )
+        throw Error(
+          "Không có bài nào khớp lớp đang mở. Kiểm tra lại tệp _Teams.json.",
+        );
+      const mappedPlan = coverage.titles.map(canonical);
+      if (new Set(mappedPlan).size !== mappedPlan.length)
+        throw Error("Trùng tên bài khi đối chiếu hai nguồn.");
+      for (const t of input.tasks) {
+        const title = canonical(t.title.trim());
+        if (next.has(title)) throw Error("Trùng dữ liệu bài " + title);
         if (
           !Array.isArray(t.rows) ||
           !t.rows.length ||
           typeof t.deadline !== "string"
         )
           throw Error("Thiếu dữ liệu bài " + t.title);
-        next.set(matched[0], t.rows.join("\n"));
+        next.set(title, t.rows.join("\n"));
         blocks.push(t.deadline);
         warnings.push(
           t.title + " · " + t.rows.length + " dòng · " + (t.warning || ""),
@@ -86,22 +97,27 @@ export default function Import({
             input.group +
             " vào " +
             cls +
-            "? Thay các trạng thái Teams đã dán và chỉ chọn " +
+            "? Nạp trạng thái từ " +
             next.size +
-            " bài khớp.",
+            " bài. Không tự bỏ chọn bài còn thiếu.",
         )
       )
         return;
       setStatuses(Object.fromEntries(next));
       setReady(blocks.join("\n"));
       setManual({});
-      exclude(folders.filter((f) => !next.has(f)));
+      setFolders(inventory);
+      setScan({
+        ...coverage,
+        titles: mappedPlan,
+        incomplete: coverage.incomplete.map(canonical),
+      });
       note(
         "Đã nhập " +
           next.size +
           "/" +
-          folders.length +
-          " bài từ Teams. Các bài thiếu đã bỏ chọn. Kiểm tra năm và sĩ số trước khi đối chiếu.",
+          inventory.length +
+          " bài từ Teams. Bài thiếu vẫn được giữ trong danh sách tính điểm. Kiểm tra năm và sĩ số trước khi đối chiếu.",
       );
       setWarnings(warnings);
     } catch (e) {
@@ -114,6 +130,7 @@ export default function Import({
   async function chooseArchive(f: File) {
     zip(f);
     setTeamsOnly(false);
+    setScan(undefined);
     setWarnings([]);
     setReady("");
     setManual({});
@@ -169,7 +186,9 @@ export default function Import({
           );
         }
         if (input.group && !cls.trim()) set(String(input.group));
-        setFolders(names);
+        const coverage = scanCoverage(input);
+        setScan(coverage);
+        setFolders(coverage.titles);
         setStatuses(nextStatuses);
         setReady(blocks.join("\n"));
         setWarnings(warns);
@@ -225,6 +244,15 @@ export default function Import({
         folders.filter((f) => !omit.includes(f)).map((f) => [f, NaN]),
       )
     : posts(text, year, deadlines);
+  const scope = dutScope(
+    [...times.keys()],
+    direct ? scan : undefined,
+    statuses,
+    direct &&
+      (teamsOnly ||
+        !!scan ||
+        Object.values(statuses).some((value) => value.trim())),
+  );
   async function go() {
     wait(true);
     note("Đang đọc…");
@@ -369,10 +397,9 @@ export default function Import({
             r.due = date(manual[r.title]);
             r.origin = "Thủ công";
             r.pending = undefined;
-            if (["viewed", "not turned in"].includes(r.raw?.toLowerCase()))
-              r.k = r.due < Date.now() ? 2 : 3;
+            if (isNotTurnedIn(r.raw)) r.k = readyStatus(r, r.raw);
           }
-      accept(rows, roster, other.length);
+      accept(rows, roster, other.length, scope);
       warn(other);
       note(
         (report && (ready || Object.keys(statuses).length)
@@ -408,7 +435,10 @@ export default function Import({
       <details open>
         <summary>Chấm điểm từ MS Teams hoặc Student Work</summary>
         <fieldset disabled={busy} onChangeCapture={invalidate}>
-          <strong>1. Chọn bảng điểm DUT và tệp JSON (_Teams.json hoặc StudentWork.json)</strong>
+          <strong>
+            1. Chọn bảng điểm DUT và tệp JSON (_Teams.json hoặc
+            StudentWork.json)
+          </strong>
           <div className="flex">
             <label>
               Tên lớp và học kỳ
@@ -527,6 +557,11 @@ export default function Import({
                 Kiểm tra cả các thư mục trống. Bỏ chọn bài không giao cho cả lớp
                 trước khi đối chiếu.
               </p>
+              {scope.blockers.map((message) => (
+                <p role="alert" key={message}>
+                  {message}
+                </p>
+              ))}
               {folders.map((f) => (
                 <label
                   key={f}
@@ -548,7 +583,10 @@ export default function Import({
               ))}
               {!!folders.length && (
                 <details open={teamsOnly}>
-                  <summary>3. Teams → Ready to grade ({teamsOnly ? "đã nạp từ _Teams.json" : "tùy chọn"})</summary>
+                  <summary>
+                    3. Teams → Ready to grade (
+                    {teamsOnly ? "đã nạp từ _Teams.json" : "tùy chọn"})
+                  </summary>
                   <label>
                     Nhập nhiều bài từ _Teams.json
                     <input

@@ -1,4 +1,4 @@
-import { date, day, status, type Row } from "./core.ts";
+import { date, day, isNotTurnedIn, status, type Row } from "./core.ts";
 const norm = (v: string) =>
   v
     .normalize("NFC")
@@ -49,6 +49,10 @@ export function readyDates(text: string, year: number) {
     } else prev = s;
   }
   return (title: string) => map.get(task(title));
+}
+export function readyStatus(r: Row, raw: string) {
+  const k = status(isNotTurnedIn(raw) ? "not turned in" : raw, r.due, NaN);
+  return r.evidence === "Teams" && k === 2 && isNotTurnedIn(raw) ? 6 : k;
 }
 export function applyReady(
   rows: Row[],
@@ -121,7 +125,7 @@ export function applyReady(
       }
       r.missingTeams = false;
       r.raw = s;
-      r.k = status(/^viewed$/i.test(s) ? "not turned in" : s, r.due, NaN);
+      r.k = readyStatus(r, s);
       count++;
     }
   }

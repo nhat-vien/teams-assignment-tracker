@@ -1,9 +1,45 @@
 import JSZip from "jszip";
 import Excel from "exceljs";
 import { points, type Row } from "./core.ts";
-export function averages(rows: Row[], decimals: number) {
+import { type DutScope } from "./coverage.ts";
+
+export function averages(
+  rows: Row[],
+  decimals: number,
+  scope: DutScope,
+  expectedCount: number,
+) {
+  if (scope.blockers.length) throw Error(scope.blockers.join(" "));
+  const expected = new Set(scope.titles);
+  if (
+    !Number.isSafeInteger(expectedCount) ||
+    expectedCount < 1 ||
+    expected.size !== expectedCount
+  )
+    throw Error(
+      "Nhập số bài cần tính BT theo danh sách gốc. Số này phải khớp với các bài đã chọn.",
+    );
+  const actual = new Set(rows.map((r) => r.title));
+  const missing = [...expected].filter((title) => !actual.has(title));
+  if (missing.length) throw Error("Báo cáo thiếu bài: " + missing.join("; "));
+  if (
+    actual.size !== expected.size ||
+    new Set(rows.map((r) => r.aid)).size !== expected.size
+  )
+    throw Error("Báo cáo có bài ngoài danh sách hoặc bài bị trùng.");
+  const idsByTitle = new Map<string, string>();
+  const titlesById = new Map<string, string>();
+  for (const { aid, title } of rows) {
+    if (
+      (idsByTitle.has(title) && idsByTitle.get(title) !== aid) ||
+      (titlesById.has(aid) && titlesById.get(aid) !== title)
+    )
+      throw Error("Tên và mã bài tập không khớp duy nhất.");
+    idsByTitle.set(title, aid);
+    titlesById.set(aid, title);
+  }
   const ids = new Map<string, Map<string, number>>();
-  const tasks = new Set(rows.map((r) => r.aid));
+
   let missingId = 0;
   const missingScores: string[] = [];
   for (const r of rows) {
@@ -35,29 +71,36 @@ export function averages(rows: Row[], decimals: number) {
       );
     throw Error(
       parts.join(". ") +
-        ". Bấm nút 'Chỉ xem cần xác minh' bên dưới để kiểm tra hoặc chấm hàng loạt.",
+        ". Bấm nút 'Chỉ xem cần xác minh' bên dưới để kiểm tra trước khi xuất.",
     );
   }
   const result = new Map<string, number>();
   const unit = 10 ** decimals;
   for (const [id, grades] of ids) {
-    if (grades.size !== tasks.size)
+    if (grades.size !== expected.size)
       throw Error("Chưa đủ bài của từng sinh viên.");
     result.set(
       id,
       Math.round(
-        ([...grades.values()].reduce((a, b) => a + b, 0) * unit) / tasks.size,
+        ([...grades.values()].reduce((a, b) => a + b, 0) * unit) /
+          expected.size,
       ) / unit,
     );
   }
   return result;
 }
-export async function exportDut(file: File, rows: Row[], decimals: number) {
+export async function exportDut(
+  file: File,
+  rows: Row[],
+  decimals: number,
+  scope: DutScope,
+  expectedCount: number,
+) {
   if (!file.name.toLowerCase().endsWith(".xlsx"))
     throw Error(
       "Chọn bảng điểm DUT .xlsx gốc làm danh sách lớp rồi đối chiếu lại.",
     );
-  const grades = averages(rows, decimals);
+  const grades = averages(rows, decimals, scope, expectedCount);
   const bytes = await file.arrayBuffer();
   const book = new Excel.Workbook();
   await book.xlsx.load(bytes);

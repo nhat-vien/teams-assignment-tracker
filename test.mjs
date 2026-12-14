@@ -733,3 +733,116 @@ assert.deepEqual(
     "Test, C\tTurned in 1 days late",
   ],
 );
+
+// Scope is independent of imported grades, even if every row from B is absent.
+import { dutScope, scanCoverage } from "./coverage.ts";
+import { averages, exportDut } from "./dut.ts";
+import Excel from "exceljs";
+const incompleteScan = scanCoverage({
+  total: 2,
+  partial: true,
+  plan: ["A", "B"],
+  tasks: [{ title: "A" }],
+});
+assert.deepEqual(incompleteScan.titles, ["A", "B"]);
+assert.match(
+  dutScope(incompleteScan.titles, incompleteScan, { A: "ok" }, true)
+    .blockers[0],
+  /B$/,
+);
+assert.deepEqual(
+  dutScope(["A"], incompleteScan, { A: "ok" }, true).blockers,
+  [],
+);
+assert.equal(
+  scanCoverage({ total: 2, partial: true, tasks: [{ title: "A" }] }).unknown,
+  true,
+);
+assert.throws(
+  () => scanCoverage({ total: 2, plan: ["A"], tasks: [{ title: "A" }] }),
+  /không hợp lệ/,
+);
+const completeScope = dutScope(["A", "B"], undefined, {}, false);
+const gradedA = {
+  ...teamsOnlyRows[0],
+  aid: "a",
+  title: "A",
+  raw: "Turned in late",
+  k: 1,
+};
+const gradedB = { ...gradedA, aid: "b", title: "B", raw: "", k: 6 };
+applyReady([gradedB], "Aug 27\nB\nDue at 10:00 AM", 2020, {
+  B: gradedB.name + "\tViewed",
+});
+assert.equal(gradedB.k, 6);
+assert.equal(points(gradedB), "");
+assert.equal(points({ ...gradedB, raw: "Not turned in", k: 2 }), "");
+assert.equal(points({ ...gradedB, k: 3, verifiedMissing: true }), "");
+assert.equal(
+  points({ ...gradedB, missingTeams: true, verifiedMissing: true }),
+  "",
+);
+assert.equal(points({ ...gradedB, verifiedMissing: true }), 0);
+assert.deepEqual(grade(gradedA), {
+  score: 9,
+  source: "Turned in late · 9 điểm mặc định",
+});
+assert.equal(grade({ ...gradedA, raw: "Turned in 40 minutes late" }).score, 7);
+assert.throws(() => averages([gradedA], 1, completeScope, 2), /thiếu bài: B/);
+assert.throws(
+  () => averages([gradedA], 1, dutScope(["A"], undefined, {}, false), 2),
+  /số bài/i,
+);
+assert.throws(
+  () => averages([gradedA, gradedB], 1, completeScope, 2),
+  /chưa có điểm/,
+);
+assert.equal(
+  averages(
+    [gradedA, { ...gradedB, verifiedMissing: true }],
+    1,
+    completeScope,
+    2,
+  ).get(gradedA.student),
+  4.5,
+);
+
+// Exercise the actual DUT workbook export (fake roster, download stub).
+const book = new Excel.Workbook();
+const sheet = book.addWorksheet("Điểm");
+sheet.getCell("B3").value = "MSSV";
+sheet.getCell("F4").value = "BT";
+sheet.getCell("B5").value = gradedA.student;
+sheet.getCell("G5").value = "Giữ nguyên";
+const fakeTemplate = new File(
+  [await book.xlsx.writeBuffer()],
+  "DUT-fixture.xlsx",
+);
+await assert.rejects(
+  exportDut(fakeTemplate, [gradedA], 1, completeScope, 2),
+  /thiếu bài: B/,
+);
+const download = { click() {} };
+const exportGlobals = {
+  document: globalThis.document,
+  setTimeout: globalThis.setTimeout,
+};
+try {
+  globalThis.document = { createElement: () => download };
+  globalThis.setTimeout = () => 0;
+  await exportDut(
+    fakeTemplate,
+    [gradedA, { ...gradedB, verifiedMissing: true }],
+    1,
+    completeScope,
+    2,
+  );
+  const output = new Excel.Workbook();
+  await output.xlsx.load(await (await fetch(download.href)).arrayBuffer());
+  assert.equal(output.worksheets[0].getCell("F5").value, 4.5);
+  assert.equal(output.worksheets[0].getCell("G5").value, "Giữ nguyên");
+  assert.equal(download.download, fakeTemplate.name);
+} finally {
+  URL.revokeObjectURL(download.href);
+  Object.assign(globalThis, exportGlobals);
+}

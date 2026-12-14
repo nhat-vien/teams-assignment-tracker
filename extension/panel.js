@@ -615,6 +615,7 @@ function save() {
           group: job.group,
           tasks: job.tasks,
           total: job.plan.length,
+          plan: job.plan.map((t) => t.title),
           partial: pendingTasks(job).length > 0,
         }),
       ],
