@@ -60,7 +60,7 @@ async function navigate(title, due, alternate = false) {
           if (label.closest('[aria-disabled="true"],[disabled],form'))
             return false;
           const card = label.closest(
-            'button,[role=button],[role=link],[role=listitem],[tabindex="0"]',
+            'button,[role=button],[role=link],[role=listitem],[tabindex="0"],[tabindex="-1"]',
           );
           const clickable =
             card && card.querySelectorAll(titleSelector).length === 1
@@ -68,13 +68,68 @@ async function navigate(title, due, alternate = false) {
               : node;
           if (clickable.closest("a[href],form,[disabled],[aria-disabled=true]"))
             return false;
-          label.scrollIntoView({ block: "center" });
-          (alternate ? label : clickable).click();
+          label.scrollIntoView({ block: "center", behavior: "instant" });
+          if (alternate === "guide") {
+            label.animate(
+              [
+                { backgroundColor: "#ffe08a", outline: "3px solid #edaa12" },
+                { backgroundColor: "#fff2c4", outline: "3px solid #f9c74f" },
+              ],
+              { duration: 900, iterations: 80, direction: "alternate" },
+            );
+            return true;
+          }
+          const rect = label.getBoundingClientRect();
+          const x = rect.left + rect.width / 2,
+            y = rect.top + rect.height / 2;
+          const top = document.elementFromPoint(x, y);
+          const target = alternate
+            ? clickable
+            : top &&
+                clickable.contains(top) &&
+                !top.closest(
+                  "input,select,textarea,[role=menu], [aria-haspopup=menu]",
+                ) &&
+                (top === label || label.contains(top) || top === clickable)
+              ? top
+              : label;
+          if (target.closest("a[href],form,[disabled],[aria-disabled=true]"))
+            return false;
+          if (alternate) clickable.focus({ preventScroll: true });
+          for (const type of [
+            "pointerdown",
+            "mousedown",
+            "pointerup",
+            "mouseup",
+            "click",
+          ]) {
+            if (!target.isConnected) break;
+            const EventType = type.startsWith("pointer")
+              ? PointerEvent
+              : MouseEvent;
+            target.dispatchEvent(
+              new EventType(type, {
+                view: window,
+                bubbles: true,
+                composed: true,
+                cancelable: true,
+                button: 0,
+                buttons: type.endsWith("down") ? 1 : 0,
+                clientX: x,
+                clientY: y,
+                pointerType: "mouse",
+                pointerId: 1,
+                isPrimary: true,
+                detail: 1,
+              }),
+            );
+          }
           return true;
         }
         return false;
       }
     }
+    if (alternate === "guide") return false;
     const hits = controls().filter((el) => {
       if (!title)
         return /^(?:back(?: to assignments| to ready to grade)?|(?:quay|trở) lại(?: (?:bài tập|danh sách bài tập|trang bài tập))?)$/i.test(
@@ -355,22 +410,20 @@ async function scan() {
     };
     async function waitPage(kind, task) {
       const roster = kind === "Name và Status";
-      let info = "";
-      for (let i = 0; i < 40; i++) {
-        await sleep(450);
+      let info = "",
+        guided = false;
+      for (let i = 0; i < 120; i++) {
+        if (paused) throw Error("Đã tạm dừng.");
+        await sleep(i < 12 ? 450 : 700);
         await guard();
         const frames = await read(true, false).catch(() => []);
         const candidates = frames.filter(
           (f) => f.result?.kind === kind && f.result.data.length,
         );
-        const exact = roster
+        const valid = roster
           ? candidates.filter((f) => f.result.matchesTitle)
-          : candidates.filter((f) => f.result.structured);
-        const valid = exact.length
-          ? exact
           : candidates.filter(
-              (f) =>
-                f.frameId === frameId && (!roster || !f.result.hasDetailHeader),
+              (f) => f.result.structured || f.frameId === frameId,
             );
         if (valid.length === 1) {
           frameId = valid[0].frameId;
@@ -378,39 +431,61 @@ async function scan() {
           return;
         }
         const counts = frames.map((f) => f.result?.visibleStatuses || 0);
-        info =
-          frames.length + " khung · " + Math.max(0, ...counts) + " trạng thái";
-        if (
+        const stillList =
           roster &&
-          i === 9 &&
-          frames.some(
+          frames.find(
             (f) =>
-              f.frameId === frameId &&
               f.result?.kind === "hạn nộp" &&
               f.result.data.includes(task.title),
-          ) &&
-          !counts.some(Boolean)
-        ) {
-          render("Đang thử mở bằng thẻ bài tập · " + task.title);
+          );
+        const details = frames.some(
+          (f) => f.result?.hasDetailHeader || f.result?.rosterDOM,
+        );
+        info =
+          frames.length + " khung · " + Math.max(0, ...counts) + " trạng thái";
+        if (roster && i === 6 && stillList && !details) {
+          frameId = stillList.frameId;
+          render("Teams vẫn ở danh sách. Đang thử mở lại " + task.title);
           await call(navigate, task.title, task.due, true);
+        }
+        if (i >= 12) {
+          if (roster && stillList && !details) {
+            if (!guided) {
+              frameId = stillList.frameId;
+              await call(navigate, task.title, task.due, "guide").catch(
+                () => false,
+              );
+              guided = true;
+            }
+            render(
+              "Teams vẫn ở danh sách. Thầy bấm trực tiếp vào “" +
+                task.title +
+                "” bên trái. Tiện ích sẽ tự đọc khi bài mở, không cần nhấn Tiếp tục.",
+            );
+          } else if (roster) {
+            render(
+              "Đang chờ bảng của “" +
+                task.title +
+                "”. Kiểm tra đúng tên bài. " +
+                info,
+            );
+          } else
+            render(
+              "Đã lưu bài. Thầy quay lại Sẵn sàng để chấm điểm để tự động quét bài tiếp theo.",
+            );
         }
       }
       throw Error(
-        (roster
-          ? "Chưa nhận diện được bảng sinh viên của " +
-            task.title +
-            ". Mở thủ công đúng bài rồi bấm Tiếp tục."
-          : "Chưa trở về danh sách bài tập.") +
-          " " +
-          info,
+        roster
+          ? "Mở thủ công “" + task.title + "” rồi nhấn Tiếp tục. " + info
+          : "Chưa trở về danh sách bài tập.",
       );
     }
     while (job.tasks.length < job.plan.length) {
       if (paused) break;
       const task = job.plan[job.tasks.length];
       render("Đang mở bài " + (job.tasks.length + 1) + " · " + task.title);
-      if (!manual && !(await call(navigate, task.title, task.due)))
-        throw Error("Không tìm thấy thẻ duy nhất cho " + task.title + ".");
+      if (!manual) await call(navigate, task.title, task.due);
       manual = false;
       await waitPage("Name và Status", task);
       render("Đang cuộn danh sách · " + task.title);
@@ -421,7 +496,7 @@ async function scan() {
       }
       await guard();
       if (
-        (r.hasDetailHeader && !r.matchesTitle) ||
+        !r.matchesTitle ||
         r.kind !== "Name và Status" ||
         !r.data.length ||
         r.incomplete
@@ -452,7 +527,8 @@ async function scan() {
       );
       const back = await call(navigate, "", "");
       if (job.tasks.length === job.plan.length) break;
-      if (!back) throw Error("Không thấy nút Quay lại.");
+      if (!back)
+        render("Đã lưu. Thầy quay lại danh sách bài tập để tiếp tục tự động.");
       await waitPage("hạn nộp");
     }
     message =

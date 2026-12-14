@@ -409,3 +409,10 @@ assert.deepEqual(partialVN.data, [
   "Test, C\tTurned in 22 minutes late",
 ]);
 assert.equal(points({ k: 1, raw: partialVN.data[2].split("\t")[1] }), 9);
+assert.equal(vnState(false, null, "Bai tap 1 25/11").matchesTitle, false);
+assert.equal(
+  gradeFn({
+    body: { innerText: "Bai tap 1 25/11\nCần trả về (1)\nTest, A\nĐã nộp bài" },
+  })(false, null, "Bai tap 1 25/11").matchesTitle,
+  true,
+);
