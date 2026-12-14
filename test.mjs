@@ -392,3 +392,20 @@ assert.deepEqual(actualCard.data, [
   "Bai tap 1 25/11",
   "Due at 3:30 PM",
 ]);
+const vnState = gradeFn({
+  ...frameMock(3),
+  body: {
+    innerText:
+      "Bài tập 1 11/11/2026\nCần trả về (55)\nĐã trả bài (0)\nTên\nTrạng thái\nTest, A\nĐã nộp bài\nTest, B\nĐã xem\nTest, C\nĐã nộp bài muộn 22 phút",
+  },
+});
+const partialVN = await vnState(true, null, "Bài tập 1 11/11/2026");
+assert.equal(partialVN.expected, 55);
+assert.equal(partialVN.matchesTitle, true);
+assert.equal(partialVN.incomplete, true);
+assert.deepEqual(partialVN.data, [
+  "Test, A\tTurned in",
+  "Test, B\tViewed",
+  "Test, C\tTurned in 22 minutes late",
+]);
+assert.equal(points({ k: 1, raw: partialVN.data[2].split("\t")[1] }), 9);

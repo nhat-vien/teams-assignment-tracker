@@ -1,5 +1,5 @@
 // Inject only in the selected Teams frame. Never click grading controls.
-async function navigate(title, due) {
+async function navigate(title, due, alternate = false) {
   const clean = (s) => (s || "").replace(/\s+/g, " ").trim();
   const localized = (s) =>
     clean(
@@ -59,7 +59,17 @@ async function navigate(title, due) {
           if (!localized(node.innerText).includes(clean(due))) continue;
           if (label.closest('[aria-disabled="true"],[disabled],form'))
             return false;
-          label.click();
+          const card = label.closest(
+            'button,[role=button],[role=link],[role=listitem],[tabindex="0"]',
+          );
+          const clickable =
+            card && card.querySelectorAll(titleSelector).length === 1
+              ? card
+              : node;
+          if (clickable.closest("a[href],form,[disabled],[aria-disabled=true]"))
+            return false;
+          label.scrollIntoView({ block: "center" });
+          (alternate ? label : clickable).click();
           return true;
         }
         return false;
@@ -244,7 +254,7 @@ async function scan() {
       chrome.scripting.executeScript({
         target: { tabId, allFrames },
         func: readGrades,
-        args: [scroll],
+        args: [scroll, null, job?.plan[job.tasks.length]?.title || ""],
       });
     const main = await read(false, false);
     let list = [],
@@ -262,6 +272,11 @@ async function scan() {
       found = found.filter((x) => x.result.structured);
     if (found.length > 1)
       throw Error("Có nhiều danh sách bài tập. Chỉ mở một lớp trong tab này.");
+    const opened = job
+      ? list.filter((f) => f.result?.matchesTitle && f.result.data.length)
+      : [];
+    let manual = opened.length === 1;
+    if (manual) found = [opened[0]];
     if (!found.length) {
       const origins = new Set(
         [...main, ...list].flatMap((x) => x.result?.frames || []),
@@ -306,25 +321,28 @@ async function scan() {
           " Cuộn lên đầu Sẵn sàng để chấm điểm rồi thử lại.",
       );
     }
-    const { frameId, result } = found[0];
-    if (result.incomplete) throw Error("Chưa cuộn hết danh sách bài.");
-    const plan = [];
-    for (let i = 0; i < result.data.length; i += 3) {
-      const [day, title, due] = result.data.slice(i, i + 3);
-      plan.push({ title, due, deadline: [day, title, due].join("\n") });
+    let { frameId, result } = found[0];
+    if (!manual) {
+      if (result.incomplete) throw Error("Chưa cuộn hết danh sách bài.");
+      const plan = [];
+      for (let i = 0; i < result.data.length; i += 3) {
+        const [day, title, due] = result.data.slice(i, i + 3);
+        plan.push({ title, due, deadline: [day, title, due].join("\n") });
+      }
+      const fingerprint = (p) =>
+        JSON.stringify(p.map((t) => t.deadline).sort());
+      if (new Set(plan.map((t) => t.title)).size !== plan.length)
+        throw Error("Có tên bài trùng. Quét riêng để tránh ghép nhầm.");
+      if (
+        job &&
+        (job.url !== tab.url || fingerprint(plan) !== fingerprint(job.plan))
+      )
+        throw Error(
+          "Lớp, địa chỉ hoặc hạn đã thay đổi. Kiểm tra đúng lớp trước khi tiếp tục.",
+        );
+      job ??= { group, url: tab.url, plan, tasks: [] };
+      await store.set({ [key]: job });
     }
-    const fingerprint = (p) => JSON.stringify(p.map((t) => t.deadline).sort());
-    if (new Set(plan.map((t) => t.title)).size !== plan.length)
-      throw Error("Có tên bài trùng. Quét riêng để tránh ghép nhầm.");
-    if (
-      job &&
-      (job.url !== tab.url || fingerprint(plan) !== fingerprint(job.plan))
-    )
-      throw Error(
-        "Lớp, địa chỉ hoặc hạn đã thay đổi. Kiểm tra đúng lớp trước khi tiếp tục.",
-      );
-    job ??= { group, url: tab.url, plan, tasks: [] };
-    await store.set({ [key]: job });
     const call = async (func, ...args) => {
       await guard();
       const [r] = await chrome.scripting.executeScript({
@@ -335,32 +353,79 @@ async function scan() {
       if (!r || r.result == null) throw Error("Khung Teams đã thay đổi.");
       return r.result;
     };
-    async function waitPage(kind) {
-      for (let i = 0; i < 24; i++) {
-        await sleep(400);
-        const r = await call(readGrades, false);
-        if (r.kind === kind && r.data.length) {
-          if (kind === "Name và Status") await sleep(400);
+    async function waitPage(kind, task) {
+      const roster = kind === "Name và Status";
+      let info = "";
+      for (let i = 0; i < 40; i++) {
+        await sleep(450);
+        await guard();
+        const frames = await read(true, false).catch(() => []);
+        const candidates = frames.filter(
+          (f) => f.result?.kind === kind && f.result.data.length,
+        );
+        const exact = roster
+          ? candidates.filter((f) => f.result.matchesTitle)
+          : candidates.filter((f) => f.result.structured);
+        const valid = exact.length
+          ? exact
+          : candidates.filter(
+              (f) =>
+                f.frameId === frameId && (!roster || !f.result.hasDetailHeader),
+            );
+        if (valid.length === 1) {
+          frameId = valid[0].frameId;
+          if (roster) await sleep(500);
           return;
         }
+        const counts = frames.map((f) => f.result?.visibleStatuses || 0);
+        info =
+          frames.length + " khung · " + Math.max(0, ...counts) + " trạng thái";
+        if (
+          roster &&
+          i === 9 &&
+          frames.some(
+            (f) =>
+              f.frameId === frameId &&
+              f.result?.kind === "hạn nộp" &&
+              f.result.data.includes(task.title),
+          ) &&
+          !counts.some(Boolean)
+        ) {
+          render("Đang thử mở bằng thẻ bài tập · " + task.title);
+          await call(navigate, task.title, task.due, true);
+        }
       }
-      throw Error("Quá thời gian chờ Teams tải trang.");
+      throw Error(
+        (roster
+          ? "Chưa nhận diện được bảng sinh viên của " +
+            task.title +
+            ". Mở thủ công đúng bài rồi bấm Tiếp tục."
+          : "Chưa trở về danh sách bài tập.") +
+          " " +
+          info,
+      );
     }
     while (job.tasks.length < job.plan.length) {
       if (paused) break;
       const task = job.plan[job.tasks.length];
       render("Đang mở bài " + (job.tasks.length + 1) + " · " + task.title);
-      if (!(await call(navigate, task.title, task.due)))
+      if (!manual && !(await call(navigate, task.title, task.due)))
         throw Error("Không tìm thấy thẻ duy nhất cho " + task.title + ".");
-      await waitPage("Name và Status");
+      manual = false;
+      await waitPage("Name và Status", task);
       render("Đang cuộn danh sách · " + task.title);
-      let r = await call(readGrades, true, channel);
+      let r = await call(readGrades, true, channel, task.title);
       if (r.incomplete || !r.data.length) {
         await sleep(900);
-        r = await call(readGrades, true, channel);
+        r = await call(readGrades, true, channel, task.title);
       }
       await guard();
-      if (r.kind !== "Name và Status" || !r.data.length || r.incomplete)
+      if (
+        (r.hasDetailHeader && !r.matchesTitle) ||
+        r.kind !== "Name và Status" ||
+        !r.data.length ||
+        r.incomplete
+      )
         throw Error(
           task.title +
             " · " +
@@ -396,7 +461,7 @@ async function scan() {
     message =
       e.message +
       "\n" +
-      (job
+      (job && !e.message.includes("thủ công")
         ? "Mở lại Sẵn sàng để chấm điểm (Ready to grade) và nhấn Tiếp tục."
         : "");
   } finally {
