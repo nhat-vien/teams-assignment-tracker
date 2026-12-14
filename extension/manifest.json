@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "version": "2.7.5",
+  "version": "2.7.6",
   "name": "Teams Tracker • Teams + SharePoint",
   "permissions": ["activeTab", "scripting", "sidePanel", "storage"],
   "action": {

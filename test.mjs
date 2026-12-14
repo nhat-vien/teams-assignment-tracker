@@ -448,3 +448,33 @@ assert.deepEqual(
 );
 const stateVN = vnState(false, null, ["A", "B", "Bài tập 1 11/11/2026"]);
 assert.equal(stateVN.openTitle, "Bài tập 1 11/11/2026");
+const combineReads = Function(
+  panelSource.slice(
+    panelSource.indexOf("function combineReads"),
+    panelSource.indexOf("const channel ="),
+  ) + ";return combineReads",
+)();
+const task276 = sequence[0];
+const read276 = (i) => ({
+  data: Array.from(
+    { length: 55 },
+    (_, j) => "Student " + j + "\tViewed",
+  ).filter((_, j) => j !== i),
+  incomplete: true,
+  expected: 55,
+  kind: "Name và Status",
+  matchesTitle: true,
+  openTitle: task276.title,
+  warning: "partial",
+});
+const part276 = combineReads(task276, [read276(0)]);
+assert.equal(part276.rows.length, 54);
+assert.ok(part276.incomplete);
+assert.equal(pendingTasks({ tasks: [part276], plan: sequence }).length, 4);
+assert.equal(combineReads(task276, [read276(1)], part276).rows.length, 55);
+assert.equal(combineReads(task276, [read276(0), read276(1)]).incomplete, false);
+assert.equal(combineReads(sequence[1], [read276(0)]), null);
+assert.equal(
+  mergeBackup(sequence, { ...saved, tasks: [part276] }, "Test")[0].incomplete,
+  true,
+);

@@ -199,7 +199,9 @@ let job = null,
   tabId;
 let currentTitle = "";
 function pendingTasks(job) {
-  const done = new Set(job.tasks.map((t) => t.title));
+  const done = new Set(
+    job.tasks.filter((t) => !t.incomplete).map((t) => t.title),
+  );
   return job.plan.filter((t) => !done.has(t.title));
 }
 function mergeBackup(plan, input, group) {
@@ -222,7 +224,7 @@ function mergeBackup(plan, input, group) {
       !Array.isArray(t.rows) ||
       !t.rows.length ||
       t.rows.some((row) => typeof row !== "string" || !row.includes("\t")) ||
-      (t.expected && t.rows.length !== t.expected)
+      (!t.incomplete && t.expected && t.rows.length !== t.expected)
     )
       throw Error(
         "Không thể xác minh bài trong tệp tạm. Kiểm tra tên bài, hạn và sĩ số.",
@@ -231,10 +233,65 @@ function mergeBackup(plan, input, group) {
     return {
       ...task,
       rows: t.rows,
+      incomplete: t.incomplete === true,
       expected: Number(t.expected) || 0,
       warning: String(t.warning || "Đã khôi phục"),
     };
   });
+}
+function combineReads(task, reads, previous) {
+  const valid = reads.filter(
+    (r) =>
+      r.matchesTitle &&
+      r.openTitle === task.title &&
+      r.kind === "Name và Status" &&
+      r.data.length,
+  );
+  if (!valid.length) return null;
+  const latest = valid.at(-1);
+  const expected = Number(
+    latest.expected || valid[0].expected || previous?.expected || 0,
+  );
+  const rows = new Map(),
+    blocked = new Set();
+  const key = (line) =>
+    line
+      .split("\t")[0]
+      .normalize("NFC")
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, " ");
+  for (const r of valid) {
+    for (const name of r.ambiguous || []) blocked.add(key(name));
+    for (const line of r.data) {
+      const k = key(line);
+      if (rows.has(k) && rows.get(k) !== line) blocked.add(k);
+      rows.set(k, line);
+    }
+  }
+  if (latest.incomplete && previous?.incomplete)
+    for (const line of previous.rows)
+      if (!rows.has(key(line))) rows.set(key(line), line);
+  for (const k of blocked) rows.delete(k);
+  if (!rows.size) return null;
+  const mismatch = valid.some((r) => r.expected && r.expected !== expected);
+  const incomplete = !!(
+    blocked.size ||
+    mismatch ||
+    (expected ? rows.size !== expected : latest.incomplete) ||
+    latest.bottomReached === false
+  );
+  const warning = incomplete
+    ? "Chưa đủ · " +
+      rows.size +
+      "/" +
+      (expected || "?") +
+      " · " +
+      latest.warning
+    : latest.incomplete
+      ? "Đã ghép đủ hai lượt quét."
+      : latest.warning;
+  return { ...task, rows: [...rows.values()], expected, warning, incomplete };
 }
 const channel = crypto.randomUUID();
 chrome.runtime?.onMessage?.addListener((event, sender, reply) => {
@@ -259,10 +316,10 @@ const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 function render(message) {
   const done = job?.tasks.length || 0,
     total = job?.plan.length || 0;
-  const complete = total > 0 && done === total;
+  const complete = total > 0 && !pendingTasks(job).length;
   $("restore").hidden = !!job || busy;
   $("remaining").textContent = job
-    ? "Còn lại · " +
+    ? "Cần quét hoặc bổ sung · " +
       pendingTasks(job)
         .map((t) => t.title)
         .join(" · ")
@@ -282,9 +339,17 @@ function render(message) {
     ? "Tải lại JSON"
     : "Tải tạm " + done + " bài đã đọc";
   $("stats").textContent = total
-    ? done + "/" + total + " bài · " + Math.floor((100 * done) / total) + "%"
+    ? "Đã lưu " +
+      done +
+      "/" +
+      total +
+      " bài · " +
+      job.tasks.filter((t) => t.incomplete).length +
+      " bài chưa đủ dòng"
     : "Chưa có bài đã lưu";
-  document.querySelector("progress").value = done / (total || 1);
+  document.querySelector("progress").value = total
+    ? (total - pendingTasks(job).length) / total
+    : 0;
   $("msg").textContent = message;
   $("log").replaceChildren(
     ...(job?.tasks || []).map((t) => {
@@ -295,7 +360,8 @@ function render(message) {
         t.rows.length +
         "/" +
         (t.expected || "?") +
-        " sinh viên";
+        " sinh viên" +
+        (t.incomplete ? " · " + t.warning : "");
       li.title = t.warning;
       return li;
     }),
@@ -312,7 +378,7 @@ function save() {
           group: job.group,
           tasks: job.tasks,
           total: job.plan.length,
-          partial: job.tasks.length !== job.plan.length,
+          partial: pendingTasks(job).length > 0,
         }),
       ],
       { type: "application/json" },
@@ -320,7 +386,7 @@ function save() {
   );
   a.download =
     job.group.replace(/[^\p{L}\d_-]+/gu, "_").slice(0, 95) +
-    (job.tasks.length === job.plan.length ? "" : "_partial") +
+    (!pendingTasks(job).length ? "" : "_partial") +
     "_Teams.json";
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 30000);
@@ -561,7 +627,7 @@ async function scan() {
     }
     const attempted = new Set();
     const missed = [];
-    while (job.tasks.length < job.plan.length) {
+    while (pendingTasks(job).length) {
       if (paused) break;
       let task = manual
         ? job.plan.find((t) => t.title === result.openTitle)
@@ -570,7 +636,7 @@ async function scan() {
         throw Error(
           "Còn thiếu " +
             pendingTasks(job).length +
-            " bài. Nhấn Tiếp tục để thử lại. " +
+            " bài cần kiểm tra. Tải JSON tạm để giữ các dòng đã đọc hoặc nhấn Tiếp tục để quét bù. " +
             missed.join(" · "),
         );
       currentTitle = task.title;
@@ -583,7 +649,7 @@ async function scan() {
       const actual = await waitPage("Name và Status", task);
       const openedTask = job.plan.find((t) => t.title === actual);
       if (!openedTask) throw Error("Tên bài chưa khớp với danh sách.");
-      if (job.tasks.some((t) => t.title === actual)) {
+      if (job.tasks.some((t) => t.title === actual && !t.incomplete)) {
         render(actual + " đã lưu. Đang trở về danh sách.");
         await call(navigate, "", "");
         await waitPage("hạn nộp");
@@ -593,49 +659,55 @@ async function scan() {
       currentTitle = actual;
       attempted.add(actual);
       render("Đang cuộn danh sách · " + task.title);
-      let r = await call(readGrades, true, channel, task.title);
-      if (r.incomplete || !r.data.length) {
+      const reads = [await call(readGrades, true, channel, task.title)];
+      const idx = job.tasks.findIndex((t) => t.title === task.title);
+      const record = async () => {
+        const t = combineReads(task, reads, job.tasks[idx]);
+        if (!t) return null;
+        const index = job.tasks.findIndex((item) => item.title === task.title);
+        if (index < 0) job.tasks.push(t);
+        else job.tasks[index] = t;
+        await store.set({ [key]: job });
+        return t;
+      };
+      let saved = await record();
+      if (!saved || saved.incomplete) {
+        render(
+          "Đã giữ " +
+            (saved?.rows.length || 0) +
+            " dòng · Đang quét bù " +
+            task.title,
+        );
         await sleep(900);
-        r = await call(readGrades, true, channel, task.title);
+        reads.push(await call(readGrades, true, channel, task.title));
+        saved = await record();
       }
       await guard();
-      if (
-        !r.matchesTitle ||
-        r.kind !== "Name và Status" ||
-        !r.data.length ||
-        r.incomplete
-      ) {
+      if (!saved || saved.incomplete)
         missed.push(
-          task.title + " · " + r.data.length + "/" + (r.expected || "?"),
+          task.title +
+            " · " +
+            (saved?.rows.length || 0) +
+            "/" +
+            (saved?.expected || "?"),
         );
-        render("Chưa đủ dữ liệu, giữ lại để quét sau · " + task.title);
-        if (r.matchesTitle) await call(navigate, "", "");
-        await waitPage("hạn nộp");
-        continue;
-      }
-      job.tasks.push({
-        ...task,
-        rows: r.data,
-        expected: r.expected,
-        warning: r.warning,
-      });
-      await store.set({ [key]: job });
-      render(
-        task.title +
-          " · " +
-          r.data.length +
-          "/" +
-          (r.expected || "?") +
-          " sinh viên. Đã lưu.",
-      );
+      render(task.title + " · Đã lưu " + (saved?.rows.length || 0) + " dòng.");
+      if (!reads.at(-1).matchesTitle)
+        throw Error("Tên bài thay đổi khi quét. Đã giữ kết quả trước đó.");
       const back = await call(navigate, "", "");
-      if (job.tasks.length === job.plan.length) break;
+      if (!pendingTasks(job).length) break;
       if (!back)
         render("Đã lưu. Thầy quay lại danh sách bài tập để tiếp tục tự động.");
+      if (pendingTasks(job).every((t) => attempted.has(t.title))) break;
       await waitPage("hạn nộp");
     }
-    message =
-      "Đã tạm dừng. Trở về Sẵn sàng để chấm điểm (Ready to grade) rồi chọn Tiếp tục.";
+    if (!paused && missed.length) {
+      save();
+      message =
+        "Đã xuất tạm các dòng đọc được. Cần kiểm tra " + missed.join(" · ");
+    } else
+      message =
+        "Đã tạm dừng. Trở về Sẵn sàng để chấm điểm (Ready to grade) rồi chọn Tiếp tục.";
   } catch (e) {
     message =
       e.message +
@@ -649,7 +721,7 @@ async function scan() {
       job = null;
       await store.remove(key);
       message = "Đã hủy và xóa tiến độ.";
-    } else if (job && job.tasks.length === job.plan.length) {
+    } else if (job && !pendingTasks(job).length) {
       save();
       message =
         "Đã quét hết danh sách. Kiểm tra sĩ số trong Tracker, nhất là các bài có dấu ?.";

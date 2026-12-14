@@ -158,6 +158,7 @@ function readGrades() {
   function snapshot() {
     const rosterLines = [];
     let visibleStatuses = 0;
+    const unknown = [];
     const statusSelector = '[class*="status-text-"]';
     for (const root of roots) {
       for (const el of root.querySelectorAll?.(statusSelector) || []) {
@@ -175,8 +176,10 @@ function readGrades() {
           !/^(not turned in|viewed|turned in(?: .+ late)?|late|excused|reassigned)$/i.test(
             state,
           )
-        )
+        ) {
+          unknown.push(state.slice(0, 80));
           continue;
+        }
         for (
           let row = el.parentElement;
           row && row !== document.body;
@@ -197,8 +200,16 @@ function readGrades() {
                 /[, ]/.test(v) &&
                 !/^Tên$|^Trạng thái$|^Phản hồi$|^Chọn /i.test(v),
             );
-          if (name) {
-            rosterLines.push(name + "\t" + state);
+          const fallback = Array.from(
+            row.querySelectorAll("span,[role=gridcell]"),
+          )
+            .map((n) => n.innerText?.trim())
+            .find(
+              (v) =>
+                v && /^[^,\n\t]{2,},\s*[^,\n\t]+$/.test(v) && v.length < 100,
+            );
+          if (name || fallback) {
+            rosterLines.push((name || fallback) + "\t" + state);
             break;
           }
         }
@@ -210,6 +221,7 @@ function readGrades() {
         data: rosterLines,
         rosterDOM: true,
         visibleStatuses,
+        unknown,
       };
     // Read the individual fields in DOM order, ignoring count badges and weekday labels.
     const cards = [];
@@ -301,11 +313,31 @@ function readGrades() {
   if (!arguments[0] || !initial.data.length) return initial;
   return (async () => {
     const roster = initial.kind === "Name và Status";
+    const counts = [page];
+    if (roster)
+      for (const root of roots)
+        for (const tab of root.querySelectorAll?.(
+          '[role="tab"],[role="tablist"],[aria-selected="true"]',
+        ) || []) {
+          counts.push(
+            tab.textContent || "",
+            tab.getAttribute?.("aria-label") || "",
+          );
+        }
+    const countText = counts
+      .join("\n")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f\u200b-\u200f\u202a-\u202e\ufeff]/g, "")
+      .toLowerCase();
     const expected = roster
       ? Number(
-          page.match(
-            /(?:To return|Cần trả về|Cần trả lại|Để trả lại|Trả lại|Chờ trả lại|Cần trả|Để trả)\s*[:：]?\s*[(（]\s*(\d+)\s*[)）]/i,
-          )?.[1] || 0,
+          countText.match(
+            /(?:can\s*tra\s*(?:ve|lai)|to\s*return|cho\s*tra\s*lai)[^\d\n]{0,12}(\d{1,5})(?=\s*[)）]|\s*$)/im,
+          )?.[1] ||
+            page.match(
+              /(?:To return|Cần trả về|Cần trả lại|Để trả lại|Trả lại|Chờ trả lại|Cần trả|Để trả)\s*[:：]?\s*[(（]\s*(\d+)\s*[)）]/i,
+            )?.[1] ||
+            0,
         )
       : 0;
     const markers = roster
@@ -339,9 +371,11 @@ function readGrades() {
     const box = [...containers].sort((a, b) => b[1] - a[1])[0]?.[0];
     let maxTitles = initial.titleCount || 0;
     let partialRows = false;
+    const unknown = new Set();
     const seen = new Map(),
       ambiguous = new Set();
     function add(result) {
+      for (const value of result.unknown || []) unknown.add(value);
       maxTitles = Math.max(maxTitles, result.titleCount || 0);
       if (result.rosterDOM && result.visibleStatuses > result.data.length)
         partialRows = true;
@@ -363,8 +397,10 @@ function readGrades() {
       }
     }
     add(initial);
-    let bottom = false;
-    if (box) {
+    const allRendered =
+      expected > 0 && initial.rosterDOM && initial.visibleStatuses === expected;
+    let bottom = !!allRendered;
+    if (box && !allRendered) {
       const old = box.scrollTop;
       const start = location.href;
       const wait = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -394,6 +430,10 @@ function readGrades() {
               .catch(() => true);
             if (stop) throw Error("Đã dừng quét.");
           }
+          if (expected > 0 && seen.size === expected && !ambiguous.size) {
+            bottom = true;
+            break;
+          }
           if (box.scrollTop + box.clientHeight >= box.scrollHeight - 2) {
             stable = before === seen.size ? stable + 1 : 0;
             if (stable >= 3) {
@@ -411,13 +451,19 @@ function readGrades() {
     }
     for (const key of ambiguous) seen.delete(key);
     const warning = [
-      box
-        ? bottom
-          ? "Đã cuộn tới cuối."
-          : "Quét chưa tới cuối."
-        : "Chỉ đọc được các dòng đang tải.",
+      allRendered
+        ? "Đã tải tất cả dòng."
+        : box
+          ? bottom
+            ? "Đã cuộn tới cuối."
+            : "Quét chưa tới cuối."
+          : "Chỉ đọc được các dòng đang tải.",
       expected ? "Teams hiển thị Cần trả về (" + expected + ")." : "",
       expected && seen.size !== expected ? "Số lượng chưa khớp." : "",
+      partialRows ? "Có dòng chưa ghép được tên hoặc trạng thái." : "",
+      unknown.size
+        ? "Trạng thái chưa nhận diện · " + [...unknown].slice(0, 4).join(", ")
+        : "",
       ambiguous.size
         ? "Đã loại " + ambiguous.size + " tên trùng hoặc xung đột."
         : "",
@@ -430,6 +476,8 @@ function readGrades() {
       data: [...seen.values()].flat(),
       warning,
       expected,
+      ambiguous: [...ambiguous],
+      bottomReached: !box || bottom,
       incomplete: !!(
         (partialRows && !expected) ||
         (!roster && maxTitles > seen.size) ||
