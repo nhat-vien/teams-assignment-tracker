@@ -28,6 +28,7 @@ export type Row = {
   proxy?: boolean;
   missingTeams?: boolean;
   draftScore?: number;
+  verifiedMissing?: boolean;
   origin?: string;
   cutoff?: number;
 };
@@ -402,6 +403,15 @@ export function draft(r: Row) {
     !(r.due > Date.now())
   );
 }
+export const isNotTurnedIn = (s?: string) =>
+  /^(viewed|not turned in)$/i.test((s || "").trim());
+export const needsMissingCheck = (r: Row) =>
+  r.evidence === "Teams" &&
+  !r.missingTeams &&
+  isNotTurnedIn(r.raw) &&
+  r.k !== 3 &&
+  !Number.isFinite(r.sub);
+
 export function grade(r?: Row): {
   score: number | "";
   source: string;
@@ -424,6 +434,10 @@ export function grade(r?: Row): {
     return timed(r.delayMinutes, "Nhập tay");
   if ([4, 5].includes(r.k)) return missing;
   const limit = r.cutoff ?? r.due;
+  if (r.evidence === "Teams" && isNotTurnedIn(r.raw))
+    return needsMissingCheck(r) && r.verifiedMissing
+      ? { score: 0, source: "Đã xác minh không nộp" }
+      : missing;
   const raw = (r.raw || "").trim().toLowerCase();
   if (/^(not turned in|viewed)$/.test(raw) && r.evidence === "Submitted")
     return missing;
@@ -437,7 +451,7 @@ export function grade(r?: Row): {
   if (r.k === 2) return { score: 0, source: "Không nộp" };
   if (r.k === 3) return missing;
   if (/^(turned in late|late|đã nộp muộn)$/.test(raw))
-    return { score: 9, source: "Turned in late · ≤1 phút" };
+    return { score: 9, source: "Turned in late · 9 điểm mặc định" };
   if (r.k === 1) return missing;
   if (raw === "turned in")
     return { score: 9, source: "Turned in · chưa có giờ" };

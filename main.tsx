@@ -1,3 +1,4 @@
+import { type DutScope } from "./coverage.ts";
 import { exportDut } from "./dut.ts";
 import Import from "./Import";
 import React, { useState } from "react";
@@ -5,6 +6,7 @@ import { createRoot } from "react-dom/client";
 import {
   resolveDeadline,
   points,
+  needsMissingCheck,
   tiers,
   draft,
   posts,
@@ -36,6 +38,9 @@ function App() {
     [by, field] = useState("due"),
     [k, filter] = useState(-1);
   const [drafts, setDrafts] = useState<Record<string, number>>({}),
+    [verifiedMissing, setVerifiedMissing] = useState<Record<string, boolean>>(
+      {},
+    ),
     [onlyVerify, setOnlyVerify] = useState(false);
   const [proxy, useProxy] = useState(false),
     [delays, setDelays] = useState<Record<string, number>>({}),
@@ -52,12 +57,17 @@ function App() {
     field("due");
   }
   const [template, setTemplate] = useState<File>(),
+    [scope, setScope] = useState<DutScope>(),
+    [expectedCount, setExpectedCount] = useState(""),
     [digits, roundTo] = useState(1),
     [unmatched, reportCount] = useState(0);
   function show(a: Row[], s: string) {
     useProxy(false);
     setDelays({});
     setDrafts({});
+    setVerifiedMissing({});
+    setScope(undefined);
+    setExpectedCount("");
     setTemplate(undefined);
     set(a);
     choose(a[0]?.cls || "");
@@ -143,6 +153,7 @@ function App() {
       ...resolveDeadline(r, rule),
       proxy,
       draftScore: drafts[rowKey(r)],
+      verifiedMissing: verifiedMissing[rowKey(r)],
       delayMinutes: delays[rowKey(r)],
     }));
   const pending = [
@@ -165,13 +176,6 @@ function App() {
   });
   const counts = labels.map((_, i) => rows.filter((r) => r.k === i).length);
   const verifyRows = rows.filter((r) => points(r) === "");
-  const untimedLateRows = resolved.filter(
-    (r) =>
-      points(r) === "" &&
-      !r.missingTeams &&
-      (r.k === 1 ||
-        /^(?:turned in late|late|đã nộp muộn)$/i.test((r.raw || "").trim())),
-  );
   const selected = rows.filter((r) =>
     onlyVerify ? points(r) === "" : k < 0 || r.k === k,
   );
@@ -219,7 +223,7 @@ function App() {
             invalidate={() => {
               if (template) show([], "Đã đổi đầu vào · Hãy đối chiếu lại");
             }}
-            accept={(a, file, count) => {
+            accept={(a, file, count, expected) => {
               connect(undefined);
               show(
                 a,
@@ -230,6 +234,7 @@ function App() {
                     : "Teams Posts",
               );
               setTemplate(file);
+              setScope(expected);
               reportCount(count);
             }}
           />
@@ -339,9 +344,19 @@ function App() {
               ↓ Xuất Excel
             </button>
           </header>
-          {template && (
+          {template && scope && (
             <section>
               <div className="flex">
+                <label>
+                  Số bài tính BT theo danh sách gốc
+                  <input
+                    type="number"
+                    min="1"
+                    step="1"
+                    value={expectedCount}
+                    onChange={(e) => setExpectedCount(e.target.value)}
+                  />
+                </label>
                 <label>
                   Điểm BT · Làm tròn
                   <select
@@ -357,7 +372,15 @@ function App() {
                   className="primary"
                   onClick={() =>
                     run(async () => {
-                      note(await exportDut(template, resolved, digits));
+                      note(
+                        await exportDut(
+                          template,
+                          resolved,
+                          digits,
+                          scope,
+                          Number(expectedCount),
+                        ),
+                      );
                     })
                   }
                 >
@@ -366,10 +389,14 @@ function App() {
               </div>
               <p>
                 {template.name} · {new Set(resolved.map((r) => r.id)).size} sinh
-                viên · BT = trung bình{" "}
-                {new Set(resolved.map((r) => r.aid)).size} bài, gồm cả điểm 0.
-                Xuất toàn lớp, bỏ qua bộ lọc. Giữ nguyên mẫu và tên tệp.
+                viên · BT = trung bình {scope.titles.length} bài đã chọn, gồm cả
+                điểm 0. Xuất toàn lớp, bỏ qua bộ lọc. Giữ nguyên mẫu và tên tệp.
               </p>
+              {scope.blockers.map((message) => (
+                <p role="alert" key={message}>
+                  {message}
+                </p>
+              ))}
               {unmatched > 0 && (
                 <p role="alert">
                   Có {unmatched} tệp chưa ghép. Kiểm tra trước khi nhập điểm vào
@@ -551,9 +578,10 @@ function App() {
             <p>
               Đến 30 phút 9đ · trên 30 phút 7đ · trên 60 phút 5đ · trên 100 phút
               3đ · trên 120 phút 2đ. Chỉ có Working, hãy mở tệp kiểm tra rồi
-              chọn 6 hoặc 0 điểm ở bảng Bài nộp. Turned in mặc định 9 nếu không
-              có báo trễ. Nhập phút trễ ở bảng Bài nộp để xác nhận hoặc sửa
-              điểm, nhập 0 nếu đúng hạn.
+              chọn 6 hoặc 0 điểm ở bảng Bài nộp. Turned in late không kèm số
+              phút được 9 điểm mặc định. Nếu chỉ có Teams, hãy xác minh bài chưa
+              nộp trước khi cho 0. Nhập phút trễ ở bảng Bài nộp để sửa điểm,
+              nhập 0 nếu đúng hạn.
             </p>
             {hasFiles && (
               <p>
@@ -579,65 +607,6 @@ function App() {
                 )}{" "}
                 Nếu thiếu dòng, quét lại rồi dán bổ sung vào đúng bài trước khi
                 xuất DUT.
-              </p>
-            )}
-            {untimedLateRows.length > 0 && (
-              <p>
-                <b>
-                  Có {untimedLateRows.length} lượt Nộp muộn không kèm số phút
-                  (Turned in late — thường trễ vài giây/1 phút):
-                </b>{" "}
-                <button
-                  type="button"
-                  className="primary"
-                  onClick={() => {
-                    const next = { ...delays };
-                    for (const r of untimedLateRows) next[rowKey(r)] = 1;
-                    setDelays(next);
-                  }}
-                >
-                  Chấm 9đ (1p) cho tất cả {untimedLateRows.length} lượt
-                </button>{" "}
-                <button
-                  type="button"
-                  onClick={() => {
-                    const next = { ...delays };
-                    for (const r of untimedLateRows) next[rowKey(r)] = 31;
-                    setDelays(next);
-                  }}
-                >
-                  7đ (31p)
-                </button>{" "}
-                <button
-                  type="button"
-                  onClick={() => {
-                    const next = { ...delays };
-                    for (const r of untimedLateRows) next[rowKey(r)] = 61;
-                    setDelays(next);
-                  }}
-                >
-                  5đ (61p)
-                </button>{" "}
-                <button
-                  type="button"
-                  onClick={() => {
-                    const next = { ...delays };
-                    for (const r of untimedLateRows) next[rowKey(r)] = 101;
-                    setDelays(next);
-                  }}
-                >
-                  3đ (101p)
-                </button>{" "}
-                <button
-                  type="button"
-                  onClick={() => {
-                    const next = { ...delays };
-                    for (const r of untimedLateRows) next[rowKey(r)] = 121;
-                    setDelays(next);
-                  }}
-                >
-                  2đ (&gt;120p)
-                </button>
               </p>
             )}
             {resolved.some((r) => r.evidence === "Submitted") && (
@@ -737,6 +706,26 @@ function App() {
                                 <option value="">Xem nháp</option>
                                 <option value="6">6 điểm</option>
                                 <option value="0">0 điểm</option>
+                              </select>
+                            ) : tab === 0 &&
+                              i === 20 &&
+                              needsMissingCheck(selected[j]) &&
+                              selected[j].delayMinutes === undefined ? (
+                              <select
+                                aria-label={
+                                  "Xác minh chưa nộp " + r[1] + " " + r[3]
+                                }
+                                value={selected[j].verifiedMissing ? "0" : ""}
+                                onChange={(e) =>
+                                  setVerifiedMissing({
+                                    ...verifiedMissing,
+                                    [rowKey(selected[j])]:
+                                      e.target.value === "0",
+                                  })
+                                }
+                              >
+                                <option value="">Cần xác minh</option>
+                                <option value="0">Đã xác minh: 0 điểm</option>
                               </select>
                             ) : tab === 0 && i === 22 && draft(selected[j]) ? (
                               "—"
