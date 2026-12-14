@@ -1,6 +1,28 @@
 // Inject only in the selected Teams frame. Never click grading controls.
 async function navigate(title, due) {
   const clean = (s) => (s || "").replace(/\s+/g, " ").trim();
+  const localized = (s) =>
+    clean(
+      s
+        .normalize("NFC")
+        .replace(/[\u200b-\u200f\ufeff]/g, "")
+        .replace(
+          /(?:đến hạn|hết hạn|hạn(?: chót)?(?: nộp(?: bài)?)?|đáo hạn|phải nộp)(?:\s+(?:lúc|vào|vào lúc|là))*\s*:?\s*(\d{1,2})[:h]([0-5]\d)(?:[ \t]*(SA|CH|AM|PM|sáng|chiều|tối))?/gi,
+          (raw, h, m, period) => {
+            if (+h > 23) return raw;
+            const pm = period ? /^(CH|PM|chiều|tối)$/i.test(period) : +h >= 12;
+            return (
+              "\nDue at " +
+              (+h % 12 || 12) +
+              ":" +
+              m +
+              " " +
+              (pm ? "PM" : "AM") +
+              "\n"
+            );
+          },
+        ),
+    );
   const controls = () =>
     Array.from(
       document.querySelectorAll(
@@ -18,10 +40,10 @@ async function navigate(title, due) {
   function tryClick() {
     const hits = controls().filter((el) => {
       if (!title)
-        return /^back(?: to assignments| to ready to grade)?$/i.test(
+        return /^(?:back(?: to assignments| to ready to grade)?|(?:quay|trở) lại(?: (?:bài tập|danh sách bài tập|trang bài tập))?)$/i.test(
           clean(el.getAttribute("aria-label") || el.innerText),
         );
-      const text = clean(el.innerText);
+      const text = localized(el.innerText);
       return (
         text.includes(clean(due)) &&
         (text.match(/Due at /gi) || []).length === 1 &&
@@ -44,7 +66,7 @@ async function navigate(title, due) {
   if (!title) return false;
   const containers = new Set();
   for (const el of controls()) {
-    if (!/Due at /i.test(el.innerText)) continue;
+    if (!/Due at /i.test(localized(el.innerText))) continue;
     for (let node = el.parentElement; node; node = node.parentElement) {
       if (
         node.clientHeight &&
@@ -197,7 +219,7 @@ async function scan() {
     );
     if (found.length !== 1)
       throw Error(
-        "Mở Ready to grade của một lớp. Nếu thiếu quyền, bấm biểu tượng tiện ích → Quét và cuộn danh sách.",
+        "Mở Sẵn sàng chấm điểm (Ready to grade) của một lớp. Nếu thiếu quyền, bấm biểu tượng tiện ích → Quét và cuộn danh sách.",
       );
     const { frameId, result } = found[0];
     if (result.incomplete) throw Error("Chưa cuộn hết danh sách bài.");
@@ -280,13 +302,18 @@ async function scan() {
       );
       const back = await call(navigate, "", "");
       if (job.tasks.length === job.plan.length) break;
-      if (!back) throw Error("Không thấy nút Back.");
+      if (!back) throw Error("Không thấy nút Quay lại.");
       await waitPage("hạn nộp");
     }
-    message = "Đã tạm dừng. Trở về Ready to grade rồi chọn Tiếp tục.";
+    message =
+      "Đã tạm dừng. Trở về Sẵn sàng chấm điểm (Ready to grade) rồi chọn Tiếp tục.";
   } catch (e) {
     message =
-      e.message + "\n" + (job ? "Mở lại Ready to grade và nhấn Tiếp tục." : "");
+      e.message +
+      "\n" +
+      (job
+        ? "Mở lại Sẵn sàng chấm điểm (Ready to grade) và nhấn Tiếp tục."
+        : "");
   } finally {
     busy = false;
     if (cancelled) {
@@ -327,7 +354,7 @@ async function init() {
   render(
     job
       ? "Đã khôi phục tiến độ trong phiên trình duyệt."
-      : "Chọn Ready to grade để bắt đầu.",
+      : "Chọn Sẵn sàng chấm điểm (Ready to grade) để bắt đầu.",
   );
   $("start").disabled = false;
 }

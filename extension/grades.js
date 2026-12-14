@@ -20,20 +20,103 @@ function readGrades() {
       }
     }
   }
+  function normalizeLine(input) {
+    const weekday =
+      /^(?:thứ\s*(?:hai|ba|tư|năm|sáu|bảy|[2-7])|chủ\s*nhật|cn|t[2-7])\s*,?\s*/i;
+    const suffix =
+      /[,\s]*(?:thứ\s*(?:hai|ba|tư|năm|sáu|bảy|[2-7])|chủ\s*nhật|cn|t[2-7])$/i;
+    const s = input.trim().replace(/\s+/g, " ");
+    const stripped = s
+      .replace(weekday, "")
+      .replace(suffix, "")
+      .replace(
+        /^(?:tháng|thg\.?)\s*(\d{1,2})[ ,]+(?:ngày )?(\d{1,2})$/i,
+        "$2 tháng $1",
+      );
+    if (!stripped) return "";
+    const d = stripped.match(
+      /^(?:ngày\s*)?(\d{1,2})\s*(?:tháng|thg\.?|th\.?|\/|-)\s*(\d{1,2})(?:\s*(?:năm|,|\/|-|\s)\s*(\d{4}))?$/i,
+    );
+    if (d && +d[2] >= 1 && +d[2] <= 12 && +d[1] >= 1 && +d[1] <= 31)
+      return [
+        "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ")[+d[2] - 1],
+        +d[1],
+        d[3],
+      ]
+        .filter(Boolean)
+        .join(" ");
+    if (
+      /^(?:chưa|không|chưa được|không được) (?:nộp|gửi)(?: bài| bài tập)?$/i.test(
+        s,
+      )
+    )
+      return "Not turned in";
+    if (/^đã (?:xem|xem bài|xem bài tập)$/i.test(s)) return "Viewed";
+    if (
+      /^(?:đã )?(?:nộp|gửi)(?: bài| bài tập)?(?: đúng (?:hạn|giờ))?$/i.test(s)
+    )
+      return "Turned in";
+    if (/^(?:được )?miễn(?: nộp)?$/i.test(s)) return "Excused";
+    if (/^(?:đã )?giao lại$/i.test(s)) return "Reassigned";
+    const late =
+      s.match(
+        /^(?:(?:đã )?(?:nộp|gửi)(?: bài tập| bài)? )?(?:trễ|muộn|chậm)(?: hạn)?[:]?(?: (.*))?$/i,
+      ) ||
+      s.match(
+        /^(?:đã )?(?:nộp|gửi)(?: bài tập| bài)? (.+) (?:trễ|muộn|chậm)$/i,
+      );
+    if (late) {
+      const duration = (late[1] || "")
+        .toLowerCase()
+        .replace(/ngày/g, "days")
+        .replace(/giờ|tiếng/g, "hours")
+        .replace(/phút/g, "minutes")
+        .replace(/giây/g, "seconds")
+        .replace(/ và /g, " ")
+        .replace(/(\d)([a-z])/g, "$1 $2");
+      return duration &&
+        /^(?:\d+ (?:days|hours|minutes|seconds)[ ,]*)+$/.test(duration)
+        ? "Turned in " + duration + " late"
+        : "Turned in late";
+    }
+    return s;
+  }
   function parse(text) {
     const lines = text
       .normalize("NFC")
       .replace(/[\u200b-\u200f\u202a-\u202e\ufeff]/g, "")
       .replace(/[\u00a0\u202f]/g, " ")
       .replace(/\r/g, "\n")
+      .replace(/(đã (?:nộp|gửi)(?: bài)?)\s*\n\s*(trễ|muộn|chậm)/gi, "$1 $2")
+      .replace(
+        /(trễ|muộn|chậm)\s*\n\s*(\d+\s*(?:ngày|giờ|tiếng|phút|giây))/gi,
+        "$1 $2",
+      )
+      .replace(/(\d{1,2})\s*\n\s*(thg\.?|tháng)\s*(\d{1,2})/gi, "$1 $2 $3")
       .replace(
         /Turned in\s+((?:\d+\s*(?:days?|hours?|hrs?|minutes?|mins?|seconds?|secs?)[\s,]*)+)late\b/gi,
         (_, v) => "Turned in " + v.trim().replace(/\s+/g, " ") + " late",
       )
       .replace(/(\d{1,2})\s*\n\s*(st|nd|rd|th)\b/gi, "$1$2")
       .replace(/Due\s+at\s+(\d{1,2}:\d\d)\s*([AP]M)/gi, "\nDue at $1 $2\n")
+      .replace(
+        /(?:đến hạn|hết hạn|hạn(?: chót)?(?: nộp(?: bài)?)?|đáo hạn|phải nộp)(?:\s+(?:lúc|vào|vào lúc|là))*\s*:?\s*(\d{1,2})[:h]([0-5]\d)(?:[ \t]*(SA|CH|AM|PM|sáng|chiều|tối))?/gi,
+        (raw, h, m, period) => {
+          if (+h > 23) return raw;
+          const pm = period ? /^(CH|PM|chiều|tối)$/i.test(period) : +h >= 12;
+          return (
+            "\nDue at " +
+            (+h % 12 || 12) +
+            ":" +
+            m +
+            " " +
+            (pm ? "PM" : "AM") +
+            "\n"
+          );
+        },
+      )
       .split(/[\n\t]+/)
-      .map((x) => x.trim().replace(/\s+/g, " "))
+      .map(normalizeLine)
       .filter(Boolean);
     let group = "",
       last = "";
@@ -94,7 +177,9 @@ function readGrades() {
     const roster = initial.kind === "Name và Status";
     const expected = roster
       ? Number(
-          document.body.innerText.match(/To return\s*\((\d+)\)/i)?.[1] || 0,
+          document.body.innerText.match(
+            /(?:To return|Cần trả lại|Để trả lại|Trả lại|Chờ trả lại|Cần trả|Để trả)\s*\((\d+)\)/i,
+          )?.[1] || 0,
         )
       : 0;
     const markers = roster
@@ -104,7 +189,12 @@ function readGrades() {
     for (const root of roots) {
       const walker = document.createTreeWalker(root, 4);
       while (walker.nextNode()) {
-        if (!markers.test(walker.currentNode.data.trim())) continue;
+        const value = walker.currentNode.data.trim();
+        if (
+          !markers.test(normalizeLine(value)) &&
+          !(!roster && /^(?:đến hạn|hết hạn|hạn|đáo hạn|phải nộp)/i.test(value))
+        )
+          continue;
         let el = walker.currentNode.parentElement;
         while (el) {
           if (

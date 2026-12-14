@@ -336,3 +336,34 @@ assert.equal((await gradeFn(frameMock(1))(true)).incomplete, false);
 const manifest = JSON.parse(fs.readFileSync("extension/manifest.json", "utf8"));
 assert.ok(manifest.permissions.includes("sidePanel"));
 assert.ok(fs.existsSync("extension/" + manifest.side_panel.default_path));
+const viPlan = scanGrades(
+  "Thứ Năm, 27 tháng 8\nBài tập 1 27/08\nĐến hạn lúc 10:00\n11 thg 11 Thứ Tư\nChủ đề tuần 13\nHạn nộp: 11:59 CH\n01/10/2026\nBài 2\nHết hạn vào lúc 00:30",
+);
+assert.deepEqual(viPlan.data, [
+  "Aug 27",
+  "Bài tập 1 27/08",
+  "Due at 10:00 AM",
+  "Nov 11",
+  "Chủ đề tuần 13",
+  "Due at 11:59 PM",
+  "Oct 1 2026",
+  "Bài 2",
+  "Due at 12:30 AM",
+]);
+const viRows = scanGrades(
+  "Test, A\nĐã nộp\nTest, B\nĐã xem\nTest, C\nChưa nộp\nTest, D\nĐã nộp muộn 1 giờ 15 phút\nTest, E\nĐã nộp trễ 11 giờ",
+);
+assert.deepEqual(viRows.data, [
+  "Test, A\tTurned in",
+  "Test, B\tViewed",
+  "Test, C\tNot turned in",
+  "Test, D\tTurned in 1 hours 15 minutes late",
+  "Test, E\tTurned in 11 hours late",
+]);
+const viaTeams = "Test, D\nĐã nộp\nmuộn 1 giờ 15 phút";
+const viReport = [{ name: "Test D", title: "Bài tập 1 27_08", k: 6, sub: NaN }];
+applyReady(viReport, viPlan.data.join("\n"), 2026, {
+  "Bài tập 1 27_08": scanGrades(viaTeams).data.join("\n"),
+});
+assert.equal(points(viReport[0]), 5);
+assert.equal(viReport[0].due, date("27/08/2026 10:00"));
