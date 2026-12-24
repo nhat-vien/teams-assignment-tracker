@@ -52,6 +52,8 @@ Mở thư viện Student Work tại nơi hiển thị Submitted files và Workin
 
 Mở đúng SharePoint của lớp từ Teams → Tệp → Mở trong SharePoint, hoặc dùng nút Mở SharePoint trong Tracker để tìm lớp. Tại thư viện Student Work, bấm tiện ích → Đọc cả hai thư mục và tải JSON. Trong Tracker, chọn danh sách lớp DUT và _Teams.json ở ô Tệp nguồn. Ô Bổ sung SharePoint sẽ xuất hiện: chọn StudentWork.json tại đây rồi bấm Cập nhật từ Teams + SharePoint. Trạng thái và hạn từ Teams được giữ lại; tệp và giờ tạo từ SharePoint được ghép để tính điểm cho các dòng Đã xem. JSON mới giữ liên kết thư viện để nút Mở Student Work dẫn về đúng trang sau khi chọn tệp. Nếu chưa có _Teams.json, vẫn có thể chọn StudentWork.json làm tệp nguồn chính.
 
+Với bài đã quá hạn và StudentWork.json xác nhận đã đọc đủ cả Submitted files lẫn Working files, sinh viên không có tệp ở cả hai nguồn được 0 điểm, kể cả khi tên sinh viên không ghép được với dòng trạng thái Teams. Nếu thiếu một nguồn hoặc bài chưa đến hạn, điểm vẫn để trống để xác minh. Chỉ áp dụng cho bài thực sự giao cho sinh viên; bỏ chọn bài không giao cho cả lớp.
+
 Nút Mở SharePoint ở phía trên mở thư viện đã ghi trong JSON gần nhất, hoặc trang SharePoint chung nếu chưa có liên kết. Khi cần làm mới, quét lại bằng tiện ích rồi chọn JSON mới tại ô Bổ sung SharePoint.
 
 ## 2.3 • Bảng điểm DUT

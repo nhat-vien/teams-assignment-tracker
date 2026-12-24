@@ -442,9 +442,18 @@ export function grade(r?: Row): {
 } {
   const missing = { score: "" as const, source: "Cần xác minh" };
   if (!r) return missing;
+  const limit = r.cutoff ?? r.due;
+  const raw = (r.raw || "").trim().toLowerCase();
+  if (
+    r.evidence === "Không có bài" &&
+    Number.isFinite(limit) &&
+    limit <= Date.now() &&
+    ![4, 5].includes(r.k) &&
+    ["unknown", "", "viewed", "not turned in", "working"].includes(raw)
+  )
+    return { score: 0, source: "Không thấy tệp trong Submitted/Working" };
   if (r.missingTeams) return { score: "", source: "Thiếu dòng Teams" };
   if (draft(r)) {
-    const limit = r.cutoff ?? r.due;
     if (Number.isFinite(r.uploadAt) && Number.isFinite(limit)) {
       const minutes = Math.max(0, (r.uploadAt! - limit) / 60000);
       return {
@@ -466,12 +475,10 @@ export function grade(r?: Row): {
   if (Number.isFinite(r.delayMinutes) && r.delayMinutes >= 0)
     return timed(r.delayMinutes, "Nhập tay");
   if ([4, 5].includes(r.k)) return missing;
-  const limit = r.cutoff ?? r.due;
   if (r.evidence === "Teams" && isNotTurnedIn(r.raw))
     return needsMissingCheck(r) && r.verifiedMissing
       ? { score: 0, source: "Đã xác minh không nộp" }
       : missing;
-  const raw = (r.raw || "").trim().toLowerCase();
   if (/^(not turned in|viewed)$/.test(raw) && r.evidence === "Submitted")
     return missing;
   if (Number.isFinite(r.sub) && Number.isFinite(limit) && ![2, 3].includes(r.k))

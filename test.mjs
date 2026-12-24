@@ -326,9 +326,39 @@ assert.deepEqual(hybrid.map(points), ["", "", 2, ""]);
 assert.equal(points({ ...hybrid[0], draftScore: 6 }), "");
 assert.equal(points({ ...hybrid[1], draftScore: 0 }), 0);
 assert.equal(points({ ...hybrid[2], draftScore: 6 }), 2);
-assert.equal(points({ ...hybrid[3], evidence: "Không có bài" }), "");
+assert.equal(points({ ...hybrid[3], evidence: "Không có bài" }), 0);
 assert.equal(points({ ...hybrid[0], evidence: "Không có bài" }), 0);
 assert.equal(points({ ...hybrid[1], evidence: "Submitted" }), "");
+assert.equal(
+  points({
+    evidence: "Không có bài",
+    raw: "unknown",
+    k: 6,
+    due: d,
+    missingTeams: true,
+  }),
+  0,
+);
+assert.equal(
+  points({
+    evidence: "Không có bài",
+    raw: "unknown",
+    k: 6,
+    due: Date.now() + 60000,
+    missingTeams: true,
+  }),
+  "",
+);
+assert.equal(
+  points({
+    evidence: "Chờ Working",
+    raw: "unknown",
+    k: 6,
+    due: d,
+    missingTeams: true,
+  }),
+  "",
+);
 const draftBase = {
   evidence: "Working",
   raw: "Viewed",
@@ -879,6 +909,15 @@ assert.equal(
   ).get(gradedA.student),
   4.5,
 );
+assert.equal(
+  averages(
+    [gradedA, { ...gradedB, evidence: "Không có bài", raw: "unknown", missingTeams: true }],
+    1,
+    completeScope,
+    2,
+  ).get(gradedA.student),
+  4.5,
+);
 
 // Exercise the actual DUT workbook export (fake roster, download stub).
 const book = new Excel.Workbook();
@@ -905,7 +944,7 @@ try {
   globalThis.setTimeout = () => 0;
   await exportDut(
     fakeTemplate,
-    [gradedA, { ...gradedB, verifiedMissing: true }],
+    [gradedA, { ...gradedB, evidence: "Không có bài", raw: "unknown", missingTeams: true }],
     1,
     completeScope,
     2,

@@ -580,7 +580,8 @@ function App() {
               3đ · trên 120 phút 2đ. Tệp Working chưa bấm Nộp được trừ 1 điểm
               sau khi tính mức trễ theo giờ tệp được tạo. Tệp thiếu giờ tạo cần
               kiểm tra. Turned in late không kèm số phút được 9 điểm mặc định.
-              Nếu chỉ có Teams, hãy xác minh bài chưa nộp trước khi cho 0. Nhập
+              Nếu đã quét đủ Submitted và Working, bài quá hạn không có tệp được
+              0 điểm. Nếu chỉ có Teams, hãy xác minh bài chưa nộp trước khi cho 0. Nhập
               phút trễ ở bảng Bài nộp để sửa điểm, nhập 0 nếu đúng hạn.
             </p>
             {hasFiles && (
