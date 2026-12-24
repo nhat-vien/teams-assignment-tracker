@@ -10,6 +10,7 @@ export function match(
   modified = new Map<string, number>(),
   loaded = files.length > 0,
   fromFolders = false,
+  created = new Map<string, number>(),
 ) {
   const people = new Map<string, Set<string>>();
   for (const r of roster)
@@ -29,6 +30,7 @@ export function match(
     titles.set(norm(title.replaceAll("/", "_")), title);
   }
   const latest = new Map<string, number>();
+  const latestUpload = new Map<string, number>();
   const hits = new Map<string, string[]>(),
     other: string[] = [];
   for (const path of files) {
@@ -52,6 +54,8 @@ export function match(
     const key = candidates[0];
     if (modified.has(path))
       latest.set(key, Math.max(latest.get(key) ?? 0, modified.get(path)));
+    if (created.has(path))
+      latestUpload.set(key, Math.max(latestUpload.get(key) ?? 0, created.get(path)!));
     if (!hits.has(key)) hits.set(key, []);
     hits.get(key).push(parts.at(-1));
   }
@@ -73,6 +77,7 @@ export function match(
         k: 6,
         evidence: !loaded ? "Chưa có ZIP" : names ? "Có tệp" : "Chưa thấy tệp",
         modified: fmt(latest.get(JSON.stringify([r.id, title]))),
+        uploadAt: latestUpload.get(JSON.stringify([r.id, title])),
         names: names?.join(" • ").slice(0, 30000) || "",
       });
     }

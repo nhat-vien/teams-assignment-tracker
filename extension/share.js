@@ -30,6 +30,13 @@ async function readSubmitted(mode) {
     };
   const source =
     parts[root]?.toLowerCase() === "working files" ? "working" : "submitted";
+  const libraryPath = root >= 0 ? parts.slice(0, root).join("/") : path;
+  const libraryUrl = new URL(location.origin);
+  libraryUrl.pathname =
+    libraryPath.split("/").map(encodeURIComponent).join("/") +
+    "/Forms/AllItems.aspx";
+  libraryUrl.searchParams.set("id", libraryPath);
+  const studentWorkUrl = libraryUrl.href;
   const records = [];
   if (mode === "screen") {
     if (parts.length !== root + 3)
@@ -81,7 +88,7 @@ async function readSubmitted(mode) {
           ":00+07:00",
       });
     }
-    return { groupName, source, records, skipped };
+    return { groupName, source, records, skipped, studentWorkUrl };
   }
   if (
     (mode !== "both" && parts.length !== root + 1) ||
@@ -104,7 +111,7 @@ async function readSubmitted(mode) {
       "')/" +
       type +
       "?$select=Name" +
-      (type === "Files" ? ",TimeLastModified" : "") +
+      (type === "Files" ? ",TimeCreated,TimeLastModified" : "") +
       "&$top=500";
     const result = [];
     while (next) {
@@ -145,6 +152,7 @@ async function readSubmitted(mode) {
           for (const f of await get(taskPath, "Files")) {
             records.push({
               path: [student, task.Name, f.Name].join("/"),
+              created: f.TimeCreated,
               modified: f.TimeLastModified,
             });
           }
@@ -159,7 +167,8 @@ async function readSubmitted(mode) {
     };
   }
   try {
-    if (mode !== "both") return { groupName, source, ...(await scan(path)) };
+    if (mode !== "both")
+      return { groupName, source, studentWorkUrl, ...(await scan(path)) };
     const library = root >= 0 ? parts.slice(0, root).join("/") : path;
     const folders = await get(library, "Folders");
     const find = (name) =>
@@ -174,6 +183,7 @@ async function readSubmitted(mode) {
     const working = await scan(library + "/" + work);
     return {
       groupName,
+      studentWorkUrl,
       format: "Tracker-SP2",
       complete: true,
       submitted,
@@ -197,14 +207,14 @@ function shareFileName(groupName, source) {
 }
 function openShare(tabId) {
   document.body.innerHTML =
-    '<h2>Student Work → Tracker</h2><p>Mở Student Work nơi có cả Submitted files và Working files. Giữ cửa sổ này mở cho đến khi tải xong.</p><button id="both">Đọc cả hai thư mục và tải JSON</button><p id="state" role="status">Submitted 9 điểm · Chỉ Working 6 điểm · Không có tệp 0 điểm.</p><button disabled id="save">Tải lại JSON</button><details><summary>Đọc riêng để kiểm tra</summary><button id="all">Một thư mục</button> <button id="one">Bài đang mở</button></details>';
+    '<h2>Student Work → Tracker</h2><p>Mở Student Work nơi có cả Submitted files và Working files. Giữ cửa sổ này mở cho đến khi tải xong.</p><button id="both">Đọc cả hai thư mục và tải JSON</button><p id="state" role="status">Tệp Working chưa bấm Nộp: điểm theo hạn trừ 1 nếu có giờ tạo. Không có tệp: 0 điểm.</p><button disabled id="save">Tải lại JSON</button><details><summary>Đọc riêng để kiểm tra</summary><button id="all">Một thư mục</button> <button id="one">Bài đang mở</button></details>';
   const state = document.querySelector("#state"),
     save = document.querySelector("#save");
   async function read(mode) {
     const buttons = document.querySelectorAll("button");
     buttons.forEach((b) => (b.disabled = true));
     save.onclick = null;
-    state.textContent = "Đang đọc tên và giờ sửa tệp. Giữ cửa sổ mở…";
+    state.textContent = "Đang đọc tên, giờ tạo và giờ sửa tệp. Giữ cửa sổ mở…";
     try {
       const [{ result: r }] = await chrome.scripting.executeScript({
         target: { tabId },
@@ -218,6 +228,7 @@ function openShare(tabId) {
         : {
             format: "Tracker-SP1",
             groupName: r.groupName,
+            studentWorkUrl: r.studentWorkUrl,
             source: r.source,
             records: r.records,
             partial: mode === "screen",
@@ -231,7 +242,7 @@ function openShare(tabId) {
           r.working.records.length +
           " tệp. Chọn " +
           filename +
-          " trong Tracker."
+          " tại ô Bổ sung SharePoint nếu đã chọn _Teams.json, hoặc ô Tệp nguồn trong Tracker."
         : r.source + " • " + r.records.length + " tệp. " + filename;
       save.onclick = () => {
         const a = document.createElement("a");

@@ -6,6 +6,7 @@ import JSZip from "jszip";
 import { posts, type Row } from "./core.ts";
 import { read } from "./files";
 import { combine, match } from "./match.ts";
+import { missingSharePointAssignments, sharePointUrl } from "./sharepoint.ts";
 export default function Import({
   accept,
   invalidate,
@@ -19,6 +20,10 @@ export default function Import({
     [roster, list] = useState<File>(),
     [work, setWork] = useState<File>(),
     [archive, zip] = useState<File>(),
+    [sharepoint, setSharepoint] = useState<File>(),
+    [studentWorkLink, setStudentWorkLink] = useState(""),
+    [sourceInfo, setSourceInfo] = useState(""),
+    [shareInfo, setShareInfo] = useState(""),
     [msg, note] = useState(""),
     [other, warn] = useState<string[]>([]),
     [busy, wait] = useState(false);
@@ -31,6 +36,9 @@ export default function Import({
   const [scan, setScan] = useState<ReturnType<typeof scanCoverage>>();
   const [manual, setManual] = useState<Record<string, string>>({});
   const dueFor = readyDates(ready, year);
+  const sharePointHref =
+    sharePointUrl(studentWorkLink) ||
+    "https://m365.cloud.microsoft/launch/sharepoint";
   async function importBatch(file: File) {
     if (!file) return;
     wait(true);
@@ -129,18 +137,23 @@ export default function Import({
   const [warnings, setWarnings] = useState<string[]>([]);
   async function chooseArchive(f: File) {
     zip(f);
+    setSharepoint(undefined);
+    setShareInfo("");
     setTeamsOnly(false);
     setScan(undefined);
     setWarnings([]);
     setReady("");
     setManual({});
     setStatuses({});
+    setStudentWorkLink("");
     setFolders([]);
     exclude([]);
     note("");
+    setSourceInfo("");
     warn([]);
     if (!f?.name.toLowerCase().endsWith(".json")) {
       mode(false);
+      if (f) setSourceInfo("Đã chọn ZIP cũ: " + f.name + ". Cần chọn thêm Working riêng nếu muốn đối chiếu tệp nháp.");
       return;
     }
     wait(true);
@@ -194,20 +207,30 @@ export default function Import({
         setWarnings(warns);
         setTeamsOnly(true);
         mode(true);
+        setSourceInfo("Đã chọn " + f.name + ": " + names.length + " bài từ Teams. Chọn thêm StudentWork.json ở ô kế tiếp để xác nhận tệp của các dòng Đã xem.");
         note(
           "Đã đọc " +
             names.length +
             (input.total ? "/" + input.total : "") +
             " bài trực tiếp từ _Teams.json" +
             (input.partial ? " (bản tạm chưa đủ tất cả bài)" : "") +
-            ". Chọn danh sách lớp DUT, kiểm tra năm hạn nộp rồi bấm Đối chiếu lớp.",
+            ". Chọn danh sách lớp DUT và bổ sung StudentWork.json từ SharePoint nếu cần kiểm tra bài đã tải nhưng chưa bấm Nộp.",
         );
         return;
       }
       if (input.format !== "Tracker-SP2") {
         mode(false);
+        setSourceInfo("Đã chọn JSON cũ: " + f.name + ". Chọn thêm Working riêng ở ô bên dưới.");
         return;
       }
+      if (
+        input.complete !== true ||
+        !Array.isArray(input.submitted?.records) ||
+        !Array.isArray(input.working?.records)
+      )
+        throw Error("StudentWork.json chưa đọc đủ Submitted files và Working files.");
+      const exactLink = sharePointUrl(input.studentWorkUrl);
+      if (exactLink) setStudentWorkLink(exactLink);
       const titles = new Map<string, string>();
       for (const source of [input.submitted, input.working]) {
         for (const value of [
@@ -231,11 +254,73 @@ export default function Import({
         );
       setFolders(names);
       mode(true);
+      setSourceInfo(
+        "Đã chọn " +
+          f.name +
+          ": " +
+          input.submitted.records.length +
+          " tệp Submitted, " +
+          input.working.records.length +
+          " tệp Working, " +
+          names.length +
+          " bài."
+      );
+      note(
+        "Đã đọc StudentWork.json: " +
+          input.submitted.records.length +
+          " tệp Submitted, " +
+          input.working.records.length +
+          " tệp Working, " +
+          names.length +
+          " bài. Chọn danh sách lớp, kiểm tra bài được tính điểm, rồi bấm Đối chiếu lớp. Có thể nhập thêm _Teams.json ở mục 3 để đối chiếu trạng thái.",
+      );
     } catch (e) {
       note(e.message);
       zip(undefined);
+      setSourceInfo("");
     } finally {
       wait(false);
+    }
+  }
+  async function chooseSharepoint(f: File) {
+    setSharepoint(undefined);
+    setShareInfo("");
+    if (!f) return;
+    try {
+      if (f.size > 15000000 || !f.name.toLowerCase().endsWith(".json"))
+        throw Error("Chọn StudentWork.json dưới 15 MB.");
+      const input = JSON.parse(await f.text());
+      if (
+        input.format !== "Tracker-SP2" ||
+        input.complete !== true ||
+        !Array.isArray(input.submitted?.records) ||
+        !Array.isArray(input.working?.records)
+      )
+        throw Error("Cần StudentWork.json đã quét đủ Submitted files và Working files.");
+      const selectedTitles = folders.filter((title) => !omit.includes(title));
+      const missing = missingSharePointAssignments(selectedTitles, input);
+      if (selectedTitles.length && missing.length === selectedTitles.length)
+        throw Error("Không thấy bài nào trùng giữa _Teams.json và StudentWork.json. Kiểm tra đúng lớp.");
+      setSharepoint(f);
+      const exactLink = sharePointUrl(input.studentWorkUrl);
+      if (exactLink) setStudentWorkLink(exactLink);
+      const hasCreated = input.working.records.some(
+        (record: any) => typeof record?.created === "string",
+      );
+      setShareInfo(
+        "Đã bổ sung " + f.name + ": " +
+          input.submitted.records.length + " tệp Submitted, " +
+          input.working.records.length + " tệp Working." +
+          (missing.length
+            ? " Có " + missing.length + " bài chưa khớp thư mục; bỏ chọn bài đó ở mục 2 hoặc quét lại đúng lớp."
+            : " Bấm Cập nhật từ Teams + SharePoint để cập nhật các dòng Đã xem.") +
+          (!hasCreated && input.working.records.length
+            ? " JSON này thiếu giờ tạo tệp; quét lại bằng tiện ích 2.8.2 để tính điểm trễ."
+            : "")
+      );
+      note("Đã chọn JSON bổ sung từ SharePoint. Bấm Cập nhật từ Teams + SharePoint để tính lại điểm.");
+    } catch (e) {
+      note(e.message);
     }
   }
   const deadlines = new Map<string, string>();
@@ -272,7 +357,7 @@ export default function Import({
         throw Error("Chia nhỏ theo nhóm bài, tối đa 30.000 dòng.");
       let rows: Row[];
       let other: string[] = [];
-      if (teamsOnly && direct) {
+      if (teamsOnly && direct && !sharepoint) {
         rows = match(
           people,
           [],
@@ -288,12 +373,13 @@ export default function Import({
           origin: "Teams · Ready to grade",
         }));
       } else {
+        const sourceFile = teamsOnly && sharepoint ? sharepoint : archive;
         let pair;
         if (
-          archive?.name.toLowerCase().endsWith(".json") &&
-          archive.size <= 15000000
+          sourceFile?.name.toLowerCase().endsWith(".json") &&
+          sourceFile.size <= 15000000
         ) {
-          const input = JSON.parse(await archive.text());
+          const input = JSON.parse(await sourceFile.text());
           if (input.format === "Tracker-SP2") {
             if (
               input.complete !== true ||
@@ -302,12 +388,22 @@ export default function Import({
             )
               throw Error("Thiếu một nguồn. Hãy đọc lại cả hai thư mục.");
             pair = input;
+            if (teamsOnly && sharepoint) {
+              const missing = missingSharePointAssignments(times.keys(), input);
+              if (missing.length)
+                throw Error(
+                  "SharePoint chưa khớp " + missing.length +
+                    " bài: " + missing.slice(0, 3).join(" · ") +
+                    ". Bỏ chọn ở mục 2 hoặc quét lại đúng lớp."
+                );
+            }
           }
         }
         async function readSource(archive: File, working: boolean) {
           if (archive?.size > 300 * 1024 * 1024)
             throw Error("Chọn ZIP dưới 300 MB.");
           const modified = new Map<string, number>();
+          const created = new Map<string, number>();
           const isJSON = archive?.name.toLowerCase().endsWith(".json");
           if (isJSON) {
             if (archive.size > 15000000) throw Error("JSON quá lớn.");
@@ -343,6 +439,15 @@ export default function Import({
               )
                 throw Error("Đường dẫn hoặc giờ sửa tệp không hợp lệ.");
               modified.set(item.path, Date.parse(item.modified));
+              if (item.created != null) {
+                if (
+                  typeof item.created !== "string" ||
+                  !/(Z|[+-]\d\d:\d\d)$/i.test(item.created) ||
+                  !Number.isFinite(Date.parse(item.created))
+                )
+                  throw Error("Giờ tạo tệp không hợp lệ.");
+                created.set(item.path, Date.parse(item.created));
+              }
             }
           }
           const files = isJSON
@@ -379,12 +484,13 @@ export default function Import({
             modified,
             Boolean(archive),
             direct,
+            created,
           );
         }
-        if (work && !archive)
+        if (work && !sourceFile)
           throw Error("Cần Submitted files trước khi chấm Working.");
-        const first = await readSource(archive, false),
-          second = await readSource(pair ? archive : work, true);
+        const first = await readSource(sourceFile, false),
+          second = await readSource(pair ? sourceFile : work, true);
         other = [...first.other, ...second.other].filter(
           (path) => !direct || !omit.includes(path.split("/")[1]),
         );
@@ -415,7 +521,7 @@ export default function Import({
           " sinh viên • " +
           times.size +
           " bài" +
-          (teamsOnly
+          (teamsOnly && !sharepoint
             ? ". Kiểm tra hạn nộp và sĩ số trước khi xuất."
             : " • " +
               rows.filter((r) => ["Submitted", "Working"].includes(r.evidence))
@@ -435,10 +541,29 @@ export default function Import({
       <details open>
         <summary>Chấm điểm từ MS Teams hoặc Student Work</summary>
         <fieldset disabled={busy} onChangeCapture={invalidate}>
-          <strong>
-            1. Chọn bảng điểm DUT và tệp JSON (_Teams.json hoặc
-            StudentWork.json)
-          </strong>
+          <strong>1. Chọn danh sách lớp và tệp nguồn</strong>
+          <div style={{ margin: "12px 0", padding: 14, border: "1px solid #c9ddd6", borderRadius: 9 }}>
+            <strong>Đọc tệp đã tải lên nhưng chưa bấm Nộp</strong>
+            <ol>
+              <li>Trong Teams của lớp, mở <b>Tệp → Mở trong SharePoint</b>, rồi tìm thư viện <b>Student Work</b>.</li>
+              <li>Tại Student Work, bấm tiện ích Teams Tracker → <b>Đọc cả hai thư mục và tải JSON</b>. Chờ tải xong tệp <b>StudentWork.json</b>.</li>
+              <li>Nếu đã chọn <b>_Teams.json</b>, nhập StudentWork.json ở ô <b>Bổ sung SharePoint</b> bên dưới. Nếu chưa có _Teams.json, có thể chọn StudentWork.json làm tệp nguồn chính.</li>
+            </ol>
+            <p>
+              <a className="button" href={sharePointHref} target="_blank" rel="noopener noreferrer">
+                {sharePointUrl(studentWorkLink) ? "Mở Student Work ↗" : "Mở SharePoint ↗"}
+              </a>
+            </p>
+            <label>
+              Liên kết Student Work của lớp (tùy chọn; JSON mới sẽ điền tự động)
+              <input
+                type="url"
+                value={studentWorkLink}
+                placeholder="https://ten-truong.sharepoint.com/sites/ten-lop/..."
+                onChange={(e) => setStudentWorkLink(e.target.value)}
+              />
+            </label>
+          </div>
           <div className="flex">
             <label>
               Tên lớp và học kỳ
@@ -462,7 +587,7 @@ export default function Import({
               />
             </label>
             <label>
-              _Teams.json, StudentWork.json hoặc ZIP cũ
+              Tệp nguồn: _Teams.json, StudentWork.json hoặc ZIP cũ
               <input
                 id="archive"
                 type="file"
@@ -470,6 +595,22 @@ export default function Import({
                 onChange={(e) => chooseArchive(e.target.files[0])}
               />
             </label>
+            {sourceInfo && <p role="status" style={{ width: "100%" }}>{sourceInfo}</p>}
+            {teamsOnly && direct && (
+              <label>
+                Bổ sung SharePoint: chọn StudentWork.json để cập nhật bài đã tải nhưng chưa bấm Nộp
+                <input
+                  id="sharepoint-update"
+                  type="file"
+                  accept=".json"
+                  onChange={async (e) => {
+                    await chooseSharepoint(e.target.files[0]);
+                    e.target.value = "";
+                  }}
+                />
+              </label>
+            )}
+            {shareInfo && <p role="status" style={{ width: "100%" }}>{shareInfo}</p>}
             {!direct && (
               <>
                 <label>
@@ -493,15 +634,22 @@ export default function Import({
             )}
           </div>
           <p>
-            Có thể chọn trực tiếp <b>_Teams.json</b> quét từ MS Teams để chấm
-            ngay (không cần SharePoint), hoặc chọn <b>StudentWork.json</b> rồi
-            nhập thêm <b>_Teams.json</b> ở mục 3 để đối chiếu tệp nháp Working.
+            <b>_Teams.json</b> cho biết ai đang “Đã xem” nhưng không xác nhận có tệp.
+            Bổ sung <b>StudentWork.json</b> từ SharePoint sẽ ghép Submitted files,
+            Working files và giờ tạo tệp vào các bài đã quét từ Teams. Sau đó bấm
+            <b> Đối chiếu lớp</b> để cập nhật điểm.
           </p>
           <label>
             <input
               type="checkbox"
               checked={!direct}
-              onChange={(e) => mode(!e.target.checked)}
+              onChange={(e) => {
+                mode(!e.target.checked);
+                if (e.target.checked) {
+                  setSharepoint(undefined);
+                  setShareInfo("");
+                }
+              }}
             />{" "}
             Dùng Teams Posts để lấy hạn nộp hoặc nhập hai tệp cũ
           </label>
@@ -583,12 +731,9 @@ export default function Import({
               ))}
               {!!folders.length && (
                 <details open={teamsOnly}>
-                  <summary>
-                    3. Teams → Ready to grade (
-                    {teamsOnly ? "đã nạp từ _Teams.json" : "tùy chọn"})
-                  </summary>
+                  <summary>3. Đối chiếu trạng thái Teams và hạn nộp ({teamsOnly ? "đã nạp từ _Teams.json" : "tùy chọn"})</summary>
                   <label>
-                    Nhập nhiều bài từ _Teams.json
+                    Chọn _Teams.json đã quét từ Teams (tùy chọn)
                     <input
                       type="file"
                       accept=".json"
@@ -667,7 +812,7 @@ export default function Import({
             </div>
           )}
           <button className="primary" onClick={go}>
-            Đối chiếu lớp
+            {teamsOnly && sharepoint ? "Cập nhật từ Teams + SharePoint" : "Đối chiếu lớp"}
           </button>{" "}
           {location.protocol !== "file:" && (
             <a href="/TeamsPosts.zip" download>
@@ -675,7 +820,8 @@ export default function Import({
             </a>
           )}
           <p>
-            Chấm theo phút trễ. Tệp Working cần kiểm tra trước khi cho điểm. Với
+            Chấm theo phút trễ. Tệp Working có giờ tạo được trừ 1 điểm so với
+            mức trễ tương ứng; thiếu giờ tạo cần kiểm tra. Với
             StudentWork.json chỉ cần chọn một tệp, bỏ qua ô Working riêng. Chỉ
             đọc tên tệp trong ZIP. Thiếu tệp chưa đủ kết luận không nộp. Mọi cặp
             sinh viên và bài đều cần đối chiếu với Teams trước khi tính điểm.

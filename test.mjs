@@ -181,6 +181,11 @@ const shareContext = vm.createContext({
 vm.runInContext(fs.readFileSync("extension/share.js", "utf8"), shareContext);
 const resultSP = await shareContext.readSubmitted("both");
 assert.equal(
+  new URL(resultSP.studentWorkUrl).searchParams.get("id"),
+  "/sites/demo/StudentWork",
+);
+assert.ok(resultSP.studentWorkUrl.startsWith("https://example.sharepoint.com/"));
+assert.equal(
   shareContext.shareFileName(resultSP.groupName, null),
   "Group_LT_Demo_44BTh4_Tiet4_5_K1_25-26_StudentWork.json",
 );
@@ -239,7 +244,7 @@ assert.equal(
   scanGrades("Nguyễn, A\nNot turned in\nNguyễn B\tTurned in").data.length,
   2,
 );
-import { points, scale } from "./core.ts";
+import { points, scale, workingUploads } from "./core.ts";
 for (const [minute, exact, after] of [
   [30, 9, 7],
   [60, 7, 5],
@@ -318,12 +323,80 @@ applyReady(hybrid, "Sep 16\nDemo\nDue at 11:40 AM", 2020, {
   Demo: "A\tViewed\nB\tNot turned in\nC\tTurned in 11 hours late",
 });
 assert.deepEqual(hybrid.map(points), ["", "", 2, ""]);
-assert.equal(points({ ...hybrid[0], draftScore: 6 }), 6);
+assert.equal(points({ ...hybrid[0], draftScore: 6 }), "");
 assert.equal(points({ ...hybrid[1], draftScore: 0 }), 0);
 assert.equal(points({ ...hybrid[2], draftScore: 6 }), 2);
 assert.equal(points({ ...hybrid[3], evidence: "Không có bài" }), "");
 assert.equal(points({ ...hybrid[0], evidence: "Không có bài" }), 0);
 assert.equal(points({ ...hybrid[1], evidence: "Submitted" }), "");
+const draftBase = {
+  evidence: "Working",
+  raw: "Viewed",
+  k: 2,
+  due: d,
+  sub: NaN,
+};
+for (const [minutes, expected] of [
+  [-1, 8],
+  [0, 8],
+  [30, 8],
+  [31, 6],
+  [61, 4],
+  [101, 2],
+  [121, 1],
+])
+  assert.equal(points({ ...draftBase, uploadAt: d + minutes * 60000 }), expected);
+assert.equal(points(draftBase), "");
+assert.equal(points({ ...draftBase, raw: "Turned in", k: 0, sub: d, uploadAt: d }), 9);
+const uploads = workingUploads([
+  {
+    assignmentResourceUrl: "https://example.org/template",
+    resource: { fileUrl: "https://example.org/template.docx", createdDateTime: fmt(d) },
+  },
+  {
+    assignmentResourceUrl: null,
+    resource: { fileUrl: "https://example.org/answer.docx", displayName: "answer.docx", createdDateTime: new Date(d - 60000).toISOString() },
+  },
+  {
+    assignmentResourceUrl: null,
+    resource: { fileUrl: "https://example.org/final.pdf", displayName: "final.pdf", createdDateTime: new Date(d + 60000).toISOString() },
+  },
+]);
+assert.equal(uploads.count, 2);
+assert.equal(uploads.at, d + 60000);
+assert.equal(uploads.names, "answer.docx • final.pdf");
+const { sharePointUrl, missingSharePointAssignments } = await import("./sharepoint.ts");
+assert.equal(
+  sharePointUrl("https://school.sharepoint.com/sites/class/Student%20Work/Forms/AllItems.aspx?id=abc#section"),
+  "https://school.sharepoint.com/sites/class/Student%20Work/Forms/AllItems.aspx?id=abc",
+);
+assert.equal(sharePointUrl("https://evil.example/sites/class"), undefined);
+assert.equal(sharePointUrl("javascript:alert(1)"), undefined);
+assert.deepEqual(
+  missingSharePointAssignments(["Quiz/1", "Other"], {
+    submitted: { assignments: ["Quiz_1"], records: [] },
+    working: { assignments: [], records: [] },
+  }),
+  ["Other"],
+);
+const filePath = "01/Quiz/answer.pdf";
+const fileRoster = [{ name: "Student A", id: "01", user: "01@school.edu" }];
+const fileSchedule = new Map([["Quiz", d - 3600000]]);
+const submittedFileRows = match(
+  fileRoster, [], fileSchedule, "Class", new Map(), new Map(), true, true,
+).rows;
+const workingFileRows = match(
+  fileRoster, [filePath], fileSchedule, "Class", new Map(), new Map(), true, true,
+  new Map([[filePath, d + 31 * 60000]]),
+).rows;
+const joinedFileRows = combine(submittedFileRows, workingFileRows);
+applyReady(joinedFileRows, "Dec 1\nQuiz\nDue at 11:59 PM", 2026, {
+  Quiz: "Student A\tViewed",
+});
+assert.equal(joinedFileRows[0].evidence, "Working");
+assert.equal(joinedFileRows[0].uploadAt, d + 31 * 60000);
+assert.equal(points(joinedFileRows[0]), 6);
+assert.equal(tables(joinedFileRows, 0, true)[0][1].at(-1), fmt(d + 31 * 60000));
 
 // A class with only part of its roster rendered must not be marked complete.
 const gradeFn = Function("document", popupSource + ";return readGrades");

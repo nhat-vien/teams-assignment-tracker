@@ -24,6 +24,7 @@ export type Row = {
   evidence?: string;
   names?: string;
   modified?: string;
+  uploadAt?: number;
   delayMinutes?: number;
   proxy?: boolean;
   missingTeams?: boolean;
@@ -230,6 +231,7 @@ export function tables(rows: Row[], late: number, mssv: boolean) {
         "Điểm BT",
         "Căn cứ tính điểm",
         "Trễ (phút)",
+        "Tải tệp lên lúc (VN)",
       ],
       ...rows.map((r) => [
         r.cls,
@@ -257,6 +259,7 @@ export function tables(rows: Row[], late: number, mssv: boolean) {
         points(r),
         grade(r).source,
         grade(r).minutes ?? "",
+        fmt(r.uploadAt),
       ]),
     ],
     [
@@ -380,7 +383,7 @@ export function posts(
   return found;
 }
 
-export const tiers = [9, 7, 6, 5, 3, 2, 0, ""] as const;
+export const tiers = [9, 8, 7, 6, 5, 4, 3, 2, 1, 0, ""] as const;
 export const scale = (minutes: number) =>
   minutes > 120
     ? 2
@@ -391,16 +394,36 @@ export const scale = (minutes: number) =>
         : minutes > 30
           ? 7
           : 9;
+export function workingUploads(resources: any[]) {
+  const uploads = resources.filter(
+    (item) =>
+      item &&
+      item.assignmentResourceUrl === null &&
+      typeof item.resource?.fileUrl === "string" &&
+      item.resource.fileUrl.length > 0,
+  );
+  const times = uploads
+    .map((item) => date(item.resource.createdDateTime))
+    .filter(Number.isFinite);
+  return {
+    count: uploads.length,
+    at: times.length ? times.reduce((latest, at) => Math.max(latest, at), -Infinity) : NaN,
+    names: uploads
+      .map((item) => String(item.resource.displayName || ""))
+      .filter(Boolean)
+      .join(" • ")
+      .slice(0, 30000),
+  };
+}
 export function draft(r: Row) {
   return (
     r.evidence === "Working" &&
     !r.missingTeams &&
-    ["unknown", "", "viewed", "not turned in"].includes(
+    ["unknown", "", "viewed", "not turned in", "working"].includes(
       (r.raw || "").toLowerCase(),
     ) &&
     !Number.isFinite(r.sub) &&
-    ![0, 1, 3, 4, 5].includes(r.k) &&
-    !(r.due > Date.now())
+    ![0, 1, 4, 5].includes(r.k)
   );
 }
 export const isNotTurnedIn = (s?: string) =>
@@ -420,11 +443,21 @@ export function grade(r?: Row): {
   const missing = { score: "" as const, source: "Cần xác minh" };
   if (!r) return missing;
   if (r.missingTeams) return { score: "", source: "Thiếu dòng Teams" };
-  if (draft(r))
+  if (draft(r)) {
+    const limit = r.cutoff ?? r.due;
+    if (Number.isFinite(r.uploadAt) && Number.isFinite(limit)) {
+      const minutes = Math.max(0, (r.uploadAt! - limit) / 60000);
+      return {
+        score: scale(minutes) - 1,
+        source: "Tệp đã tải lên · chưa Turn in · trừ 1 điểm",
+        minutes,
+      };
+    }
     return {
-      score: r.draftScore === 6 || r.draftScore === 0 ? r.draftScore : "",
-      source: "Có tệp nháp · chưa Turn in",
+      score: r.draftScore === 0 ? 0 : "",
+      source: "Có tệp nháp · thiếu giờ tải lên",
     };
+  }
   const timed = (minutes: number, source: string) => ({
     score: scale(minutes),
     source,

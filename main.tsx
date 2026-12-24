@@ -577,11 +577,11 @@ function App() {
             </b>
             <p>
               Đến 30 phút 9đ · trên 30 phút 7đ · trên 60 phút 5đ · trên 100 phút
-              3đ · trên 120 phút 2đ. Chỉ có Working, hãy mở tệp kiểm tra rồi
-              chọn 6 hoặc 0 điểm ở bảng Bài nộp. Turned in late không kèm số
-              phút được 9 điểm mặc định. Nếu chỉ có Teams, hãy xác minh bài chưa
-              nộp trước khi cho 0. Nhập phút trễ ở bảng Bài nộp để sửa điểm,
-              nhập 0 nếu đúng hạn.
+              3đ · trên 120 phút 2đ. Tệp Working chưa bấm Nộp được trừ 1 điểm
+              sau khi tính mức trễ theo giờ tệp được tạo. Tệp thiếu giờ tạo cần
+              kiểm tra. Turned in late không kèm số phút được 9 điểm mặc định.
+              Nếu chỉ có Teams, hãy xác minh bài chưa nộp trước khi cho 0. Nhập
+              phút trễ ở bảng Bài nộp để sửa điểm, nhập 0 nếu đúng hạn.
             </p>
             {hasFiles && (
               <p>
@@ -691,7 +691,7 @@ function App() {
                             i === 22 &&
                             selected[j].missingTeams ? (
                               "Quét lại"
-                            ) : tab === 0 && i === 20 && draft(selected[j]) ? (
+                            ) : tab === 0 && i === 20 && draft(selected[j]) && !Number.isFinite(selected[j].uploadAt) ? (
                               <select
                                 aria-label={"Điểm nháp " + r[1]}
                                 value={selected[j].draftScore ?? ""}
@@ -703,9 +703,8 @@ function App() {
                                   setDrafts(next);
                                 }}
                               >
-                                <option value="">Xem nháp</option>
-                                <option value="6">6 điểm</option>
-                                <option value="0">0 điểm</option>
+                                <option value="">Thiếu giờ tải</option>
+                                <option value="0">0 điểm nếu không phải bài</option>
                               </select>
                             ) : tab === 0 &&
                               i === 20 &&
@@ -727,7 +726,7 @@ function App() {
                                 <option value="">Cần xác minh</option>
                                 <option value="0">Đã xác minh: 0 điểm</option>
                               </select>
-                            ) : tab === 0 && i === 22 && draft(selected[j]) ? (
+                            ) : tab === 0 && i === 22 && draft(selected[j]) && !Number.isFinite(selected[j].uploadAt) ? (
                               "—"
                             ) : tab === 0 && i === 22 ? (
                               <>

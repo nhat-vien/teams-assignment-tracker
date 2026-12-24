@@ -1,5 +1,5 @@
 import { PublicClientApplication } from "@azure/msal-browser";
-import { date, status, type Row } from "./core.ts";
+import { date, status, workingUploads, type Row } from "./core.ts";
 export async function login(clientId: string, tenant: string) {
   for (const id of [clientId, tenant])
     if (!/^[a-f\d]{8}(-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(id))
@@ -65,7 +65,7 @@ export async function login(clientId: string, tenant: string) {
       for (const [i, a] of tasks.entries()) {
         progress("Đang đọc bài " + (i + 1) + " / " + tasks.length);
         const subs = await get(
-          base + "assignments/" + encodeURIComponent(a.id) + "/submissions",
+          base + "assignments/" + encodeURIComponent(a.id) + "/submissions?$expand=resources",
         );
         if (!subs.length)
           throw Error("Thiếu danh sách người nhận của " + a.displayName);
@@ -74,6 +74,22 @@ export async function login(clientId: string, tenant: string) {
             m = members.get(id),
             due = date(a.dueDateTime),
             sub = date(s.submittedDateTime);
+          // A working submission can contain teacher-provided templates. Only
+          // resources without an assignment pointer are student uploads.
+          const resources =
+            s.status === "working" && id
+              ? Array.isArray(s.resources) && !s["resources@odata.nextLink"]
+                ? s.resources
+                : await get(
+                  base +
+                    "assignments/" +
+                    encodeURIComponent(a.id) +
+                    "/submissions/" +
+                    encodeURIComponent(s.id) +
+                    "/resources",
+                )
+              : [];
+          const uploads = workingUploads(resources);
           rows.push({
             cls: cls.displayName,
             id: id || s.id,
@@ -83,6 +99,10 @@ export async function login(clientId: string, tenant: string) {
             aid: a.id,
             due,
             sub,
+            raw: s.status || "unknown",
+            evidence: uploads.count ? "Working" : undefined,
+            names: uploads.names,
+            uploadAt: Number.isFinite(uploads.at) ? uploads.at : undefined,
             given: date(a.assignedDateTime),
             k: !id
               ? 6
