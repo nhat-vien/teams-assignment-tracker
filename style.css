@@ -224,6 +224,25 @@ section p:last-child {
 #root > .dark .notice-error {
   color: #ff8a98;
 }
+button.verify-btn {
+  background: #bf4056;
+  border-color: #bf4056;
+  color: white;
+  padding: 7px 14px;
+  font-weight: 700;
+}
+button.verify-btn:hover {
+  background: #a13044;
+  border-color: #a13044;
+  color: white;
+  box-shadow: 0 0 0 2px rgba(191, 64, 86, 0.28);
+}
+button.verify-btn.active {
+  background: #106851;
+  border-color: #106851;
+  color: white;
+  box-shadow: 0 0 0 2px rgba(16, 104, 81, 0.28);
+}
 input[type="number"] {
   width: 85px;
 }

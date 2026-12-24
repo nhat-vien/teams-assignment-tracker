@@ -287,6 +287,7 @@ function App() {
               );
               setTemplate(file);
               setScope(expected);
+              setExpectedCount(String(expected.titles.length));
               reportCount(count);
             }}
           />
@@ -660,6 +661,7 @@ function App() {
                 {verifyRows.length > 0 && (
                   <button
                     type="button"
+                    className={onlyVerify ? "verify-btn active" : "verify-btn"}
                     onClick={() => {
                       setOnlyVerify(!onlyVerify);
                       filter(-1);
@@ -667,8 +669,8 @@ function App() {
                     }}
                   >
                     {onlyVerify
-                      ? "Hiện tất cả dòng"
-                      : "Chỉ xem cần xác minh (" + verifyRows.length + ")"}
+                      ? "✓ Hiện tất cả dòng"
+                      : "⚠ Chỉ xem cần xác minh (" + verifyRows.length + ")"}
                   </button>
                 )}{" "}
                 Nếu thiếu dòng, quét lại rồi dán bổ sung vào đúng bài trước khi

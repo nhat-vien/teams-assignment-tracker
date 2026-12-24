@@ -1017,3 +1017,41 @@ try {
   URL.revokeObjectURL(download.href);
   Object.assign(globalThis, exportGlobals);
 }
+
+// Regression test: DUT QT template (F3/F4 = "QT") is accepted and updated cleanly.
+const qtBook = new Excel.Workbook();
+const qtSheet = qtBook.addWorksheet("Điểm");
+qtSheet.getCell("B3").value = "MSSV";
+qtSheet.getCell("F3").value = "QT";
+qtSheet.getCell("F4").value = "QT";
+qtSheet.getCell("B5").value = gradedA.student;
+const qtTemplate = new File(
+  [await qtBook.xlsx.writeBuffer()],
+  "Bang_diem_QT.xlsx",
+);
+try {
+  globalThis.document = { createElement: () => download };
+  globalThis.setTimeout = () => 0;
+  const qtMsg = await exportDut(
+    qtTemplate,
+    [
+      gradedA,
+      {
+        ...gradedB,
+        evidence: "Không có bài",
+        raw: "unknown",
+        missingTeams: true,
+      },
+    ],
+    1,
+    completeScope,
+    2,
+  );
+  assert.match(qtMsg, /cột QT/);
+  const qtOut = new Excel.Workbook();
+  await qtOut.xlsx.load(await (await fetch(download.href)).arrayBuffer());
+  assert.equal(qtOut.worksheets[0].getCell("F5").value, 4.5);
+} finally {
+  URL.revokeObjectURL(download.href);
+  Object.assign(globalThis, exportGlobals);
+}

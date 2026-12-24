@@ -166,16 +166,17 @@ export async function exportDut(
   const b3 = text("B3"),
     f3 = text("F3"),
     f4 = text("F4");
-  if (
-    b3.toUpperCase() !== "MSSV" ||
-    ![f3.toUpperCase(), f4.toUpperCase()].includes("BT")
-  )
+  const headerF = [f3, f4].find((v) =>
+    ["BT", "QT"].includes(v.toUpperCase()),
+  );
+  if (b3.toUpperCase() !== "MSSV" || !headerF)
     throw Error(
-      `Tệp Excel "${file.name}" không đúng mẫu bảng điểm Bài tập (BT) của DUT: ` +
+      `Tệp Excel "${file.name}" không đúng mẫu bảng điểm DUT: ` +
         `ô B3 đang là "${b3 || "(trống)"}" (cần "MSSV"), ` +
-        `ô F3="${f3 || "(trống)"}" / F4="${f4 || "(trống)"}" (cần "BT"). ` +
-        `Hãy chọn đúng file bảng điểm _BT.xlsx tải từ hệ thống DUT.`,
+        `ô F3="${f3 || "(trống)"}" / F4="${f4 || "(trống)"}" (cần "BT" hoặc "QT"). ` +
+        `Hãy chọn đúng file bảng điểm _BT.xlsx hoặc _QT.xlsx tải từ hệ thống DUT.`,
     );
+  const gradeLabel = headerF.toUpperCase();
   const zip = await JSZip.loadAsync(bytes);
   const path = await resolveSheetPath(zip, sheet);
   const part = zip.file(path);
@@ -221,7 +222,11 @@ export async function exportDut(
   if (
     existing &&
     !confirm(
-      "Có " + existing + " ô BT đã có điểm. Thay điểm trong bản sao tải xuống?",
+      "Có " +
+        existing +
+        " ô " +
+        gradeLabel +
+        " đã có điểm. Thay điểm trong bản sao tải xuống?",
     )
   )
     return "Đã hủy xuất.";
@@ -248,7 +253,7 @@ export async function exportDut(
   for (let i = 5; i <= sheet.rowCount; i++) {
     const id = text("B" + i);
     if (id && check.worksheets[0].getCell("F" + i).value !== grades.get(id))
-      throw Error("Không xác minh được BT dòng " + i);
+      throw Error("Không xác minh được " + gradeLabel + " dòng " + i);
   }
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -261,6 +266,8 @@ export async function exportDut(
   return (
     "Đã xuất bản sao mẫu DUT cho " +
     filled.size +
-    " sinh viên. Chỉ cập nhật cột BT."
+    " sinh viên. Chỉ cập nhật cột " +
+    gradeLabel +
+    "."
   );
 }

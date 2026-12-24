@@ -109,7 +109,33 @@ export async function read(file: File, roster = false): Promise<Row[]> {
       ),
     );
   }
-  if (roster) lines = prepareRoster(lines) as any[][];
+  if (roster) {
+    lines = prepareRoster(lines) as any[][];
+  } else {
+    const topRows = lines.slice(0, 6).map((r) =>
+      r.map((x) =>
+        String(x ?? "")
+          .normalize("NFC")
+          .trim()
+          .toLowerCase(),
+      ),
+    );
+    const hasRosterHeaderLater = topRows
+      .slice(1)
+      .some(
+        (cells) =>
+          cells.includes("mssv") &&
+          cells.some((v) =>
+            ["họ tên", "họ và tên", "sinh viên", "full name", "name"].includes(
+              v,
+            ),
+          ),
+      );
+    if (hasRosterHeaderLater)
+      throw Error(
+        "Đây là tệp danh sách lớp / bảng điểm DUT. Hãy chọn tệp này ở mục 1 → Danh sách lớp (.xlsx, .csv) phía trên, không nhập ở nút ↑ Nhập Excel / CSV.",
+      );
+  }
   const headers =
     lines.shift()?.map((x) => String(x).trim().toLowerCase()) || [];
   const seen = new Set<string>();
