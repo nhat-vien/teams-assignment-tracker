@@ -21,6 +21,54 @@ import { read, save, colors, tint } from "./files";
 import { login } from "./graph";
 import "./style.css";
 const views = ["Bài nộp", "Bảng học kỳ", "Theo bài"];
+function DelayInput({
+  value,
+  label,
+  onCommit,
+}: {
+  value: number | undefined;
+  label: string;
+  onCommit: (next: number | undefined) => void;
+}) {
+  const [draftValue, setDraftValue] = useState(
+    value === undefined ? "" : String(value),
+  );
+  React.useEffect(() => {
+    setDraftValue(value === undefined ? "" : String(value));
+  }, [value]);
+  const commit = () => {
+    const trimmed = draftValue.trim();
+    if (!trimmed) {
+      if (value !== undefined) onCommit(undefined);
+      return;
+    }
+    const n = Number(trimmed);
+    if (Number.isFinite(n) && n >= 0) {
+      if (n !== value) onCommit(n);
+    } else {
+      setDraftValue(value === undefined ? "" : String(value));
+    }
+  };
+  return (
+    <input
+      style={{ width: 92 }}
+      type="number"
+      min="0"
+      step="any"
+      placeholder="Phút trễ"
+      aria-label={label}
+      value={draftValue}
+      onChange={(e) => setDraftValue(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          commit();
+          e.currentTarget.blur();
+        }
+      }}
+    />
+  );
+}
 function App() {
   const [all, set] = useState<Row[]>(demo),
     [source, src] = useState("Dữ liệu mẫu"),
@@ -29,6 +77,7 @@ function App() {
     [index, pick] = useState(0);
   const [busy, wait] = useState(false),
     [msg, note] = useState(""),
+    [isError, setIsError] = useState(false),
     [dark, toggle] = useState(false),
     [tab, view] = useState(0);
   const [q, query] = useState(""),
@@ -74,14 +123,17 @@ function App() {
     src(s);
     reset();
     view(0);
+    setIsError(false);
     note(a.length ? "" : "Chưa có bài đã giao.");
   }
   async function run(f: () => Promise<void>) {
     wait(true);
+    setIsError(false);
     note("Đang xử lý…");
     try {
       await f();
     } catch (e) {
+      setIsError(true);
       note(e.message || "Không thể đọc dữ liệu.");
     } finally {
       wait(false);
@@ -323,7 +375,12 @@ function App() {
               </button>
             </section>
           )}
-          <div role="status">{msg}</div>
+          <div
+            role={isError ? "alert" : "status"}
+            className={isError ? "notice-error" : ""}
+          >
+            {msg}
+          </div>
           <header>
             <div>
               <small>{source} &nbsp; / &nbsp; UTC+7</small>
@@ -388,7 +445,10 @@ function App() {
                 </button>
               </div>
               {msg && (
-                <p role="status">
+                <p
+                  role={isError ? "alert" : "status"}
+                  className={isError ? "notice-error" : ""}
+                >
                   <strong>{msg}</strong>
                 </p>
               )}
@@ -687,7 +747,7 @@ function App() {
                 </thead>
                 <tbody>
                   {table.slice(1).map((r, j) => (
-                    <tr key={j}>
+                    <tr key={tab === 0 ? rowKey(selected[j]) : j}>
                       {columns.map((i) => {
                         const color = tint(r[i]);
                         const c = color ? "#" + color : "";
@@ -739,22 +799,16 @@ function App() {
                                 <div>
                                   {r[i] === "" ? "—" : Number(r[i]).toFixed(2)}
                                 </div>
-                                <input
-                                  style={{ width: 92 }}
-                                  type="number"
-                                  min="0"
-                                  step="any"
-                                  placeholder="Phút trễ"
-                                  aria-label={
+                                <DelayInput
+                                  label={
                                     "Nhập phút trễ " + r[1] + " " + r[3]
                                   }
-                                  value={delays[rowKey(selected[j])] ?? ""}
-                                  onChange={(e) => {
-                                    const value = e.target.value;
+                                  value={delays[rowKey(selected[j])]}
+                                  onCommit={(n) => {
                                     const key = rowKey(selected[j]);
                                     const next = { ...delays };
-                                    if (!value) delete next[key];
-                                    else if (+value >= 0) next[key] = +value;
+                                    if (n === undefined) delete next[key];
+                                    else next[key] = n;
                                     setDelays(next);
                                   }}
                                 />

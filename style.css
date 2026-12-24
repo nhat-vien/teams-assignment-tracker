@@ -214,6 +214,16 @@ section p:last-child {
   color: var(--accent);
   overflow-wrap: anywhere;
 }
+[role="alert"],
+.notice-error {
+  color: #bf2d3f;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+#root > .dark [role="alert"],
+#root > .dark .notice-error {
+  color: #ff8a98;
+}
 input[type="number"] {
   width: 85px;
 }

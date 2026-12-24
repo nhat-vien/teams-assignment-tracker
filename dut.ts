@@ -163,11 +163,19 @@ export async function exportDut(
   const sheet = book.worksheets[0];
   if (!sheet) throw Error("Không tìm thấy trang tính trong tệp Excel.");
   const text = (cell: string) => sheet.getCell(cell).text.trim();
+  const b3 = text("B3"),
+    f3 = text("F3"),
+    f4 = text("F4");
   if (
-    text("B3").toUpperCase() !== "MSSV" ||
-    ![text("F3").toUpperCase(), text("F4").toUpperCase()].includes("BT")
+    b3.toUpperCase() !== "MSSV" ||
+    ![f3.toUpperCase(), f4.toUpperCase()].includes("BT")
   )
-    throw Error("Cần mẫu bảng điểm DUT có MSSV tại B3 và BT tại F3 hoặc F4.");
+    throw Error(
+      `Tệp Excel "${file.name}" không đúng mẫu bảng điểm Bài tập (BT) của DUT: ` +
+        `ô B3 đang là "${b3 || "(trống)"}" (cần "MSSV"), ` +
+        `ô F3="${f3 || "(trống)"}" / F4="${f4 || "(trống)"}" (cần "BT"). ` +
+        `Hãy chọn đúng file bảng điểm _BT.xlsx tải từ hệ thống DUT.`,
+    );
   const zip = await JSZip.loadAsync(bytes);
   const path = await resolveSheetPath(zip, sheet);
   const part = zip.file(path);
