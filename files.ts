@@ -34,20 +34,22 @@ export async function save(data: (string | number)[][][], source: string) {
       { views: [{ state: "frozen", xSplit: 2, ySplit: 1 }] },
     );
     ws.addRows(table);
-    ws.columns.forEach(
-      (c, j) =>
-        (c.width = Math.min(
-          50,
-          Math.max(
-            18,
-            ...table.slice(0, 300).map((r) => String(r[j]).length + 5),
-          ),
-        )),
-    );
-    ws.autoFilter = {
-      from: "A1",
-      to: { row: table.length, column: table[0].length },
-    };
+    if (table.length && table[0]?.length) {
+      ws.columns.forEach(
+        (c, j) =>
+          (c.width = Math.min(
+            50,
+            Math.max(
+              18,
+              ...table.slice(0, 300).map((r) => String(r[j] ?? "").length + 5),
+            ),
+          )),
+      );
+      ws.autoFilter = {
+        from: "A1",
+        to: { row: table.length, column: table[0].length },
+      };
+    }
     ws.eachRow((r, n) => {
       r.height = 22;
       r.eachCell((c) => {
@@ -63,11 +65,23 @@ export async function save(data: (string | number)[][][], source: string) {
       });
     });
   });
+  const blob = new Blob([await book.xlsx.writeBuffer()], {
+    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  });
+  const safeName =
+    source
+      .normalize("NFC")
+      .replace(/[^\p{L}\d_-]+/gu, "_")
+      .replace(/^_+|_+$/g, "")
+      .slice(0, 90) || "Export";
+  const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([await book.xlsx.writeBuffer()]));
-  a.download = "Teams-" + source.replace(/[^a-zA-Z0-9-]/g, "_") + ".xlsx";
+  a.href = url;
+  a.download = "Teams-" + safeName + ".xlsx";
+  document.body?.appendChild?.(a);
   a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 15000);
+  a.remove?.();
+  setTimeout(() => URL.revokeObjectURL(url), 15000);
 }
 export async function read(file: File, roster = false): Promise<Row[]> {
   let lines: any[][];

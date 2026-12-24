@@ -387,6 +387,11 @@ function App() {
                   ↓ Xuất mẫu DUT (.xlsx)
                 </button>
               </div>
+              {msg && (
+                <p role="status">
+                  <strong>{msg}</strong>
+                </p>
+              )}
               <p>
                 {template.name} · {new Set(resolved.map((r) => r.id)).size} sinh
                 viên · BT = trung bình {scope.titles.length} bài đã chọn, gồm cả

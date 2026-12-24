@@ -89,6 +89,62 @@ export function averages(
   }
   return result;
 }
+function colNumber(ref: string) {
+  let n = 0;
+  for (const ch of ref.replace(/\d+$/, "").toUpperCase())
+    n = n * 26 + (ch.charCodeAt(0) - 64);
+  return n;
+}
+
+async function resolveSheetPath(
+  zip: JSZip,
+  sheet: Excel.Worksheet,
+): Promise<string> {
+  const wbXml = await zip.file("xl/workbook.xml")?.async("string");
+  const relsXml = await zip.file("xl/_rels/workbook.xml.rels")?.async("string");
+  if (wbXml && relsXml) {
+    const sheets = [...wbXml.matchAll(/<sheet\b([^>]*)\/?>/g)].map((m) => m[1]);
+    const attr = (s: string, name: string) =>
+      s.match(new RegExp(`\\b${name}="([^"]+)"`))?.[1] || "";
+    const match =
+      sheets.find((s) => attr(s, "sheetId") === String(sheet.id)) ||
+      sheets.find((s) => attr(s, "name") === sheet.name) ||
+      sheets[0];
+    const rId = match ? attr(match, "r:id") : "";
+    if (rId) {
+      const rel = [...relsXml.matchAll(/<Relationship\b([^>]*)\/?>/g)]
+        .map((m) => m[1])
+        .find((s) => attr(s, "Id") === rId);
+      const target = rel ? attr(rel, "Target") : "";
+      if (target) {
+        const normalized = target
+          .replace(/^\/+/, "")
+          .replace(/^xl\//, "")
+          .replace(/^\.\//, "");
+        const candidate = "xl/" + normalized;
+        if (zip.file(candidate)) return candidate;
+      }
+    }
+  }
+  return "xl/worksheets/sheet" + sheet.id + ".xml";
+}
+
+function insertCellInOrder(rowXml: string, cellRef: string, newCell: string) {
+  const targetCol = colNumber(cellRef);
+  const closeIdx = rowXml.lastIndexOf("</row>");
+  if (closeIdx < 0) return rowXml;
+  const openEnd = rowXml.indexOf(">") + 1;
+  const inner = rowXml.slice(openEnd, closeIdx);
+  const cellPattern = /<c\b[^>]*\br="([A-Z]+\d+)"[^>]*?(?:\/>|>[\s\S]*?<\/c>)/g;
+  for (const m of inner.matchAll(cellPattern)) {
+    if (colNumber(m[1]) > targetCol) {
+      const pos = openEnd + (m.index ?? 0);
+      return rowXml.slice(0, pos) + newCell + rowXml.slice(pos);
+    }
+  }
+  return rowXml.slice(0, closeIdx) + newCell + rowXml.slice(closeIdx);
+}
+
 export async function exportDut(
   file: File,
   rows: Row[],
@@ -105,14 +161,15 @@ export async function exportDut(
   const book = new Excel.Workbook();
   await book.xlsx.load(bytes);
   const sheet = book.worksheets[0];
+  if (!sheet) throw Error("Không tìm thấy trang tính trong tệp Excel.");
   const text = (cell: string) => sheet.getCell(cell).text.trim();
   if (
     text("B3").toUpperCase() !== "MSSV" ||
-    ![text("F3"), text("F4")].includes("BT")
+    ![text("F3").toUpperCase(), text("F4").toUpperCase()].includes("BT")
   )
     throw Error("Cần mẫu bảng điểm DUT có MSSV tại B3 và BT tại F3 hoặc F4.");
   const zip = await JSZip.loadAsync(bytes);
-  const path = "xl/worksheets/sheet" + sheet.id + ".xml";
+  const path = await resolveSheetPath(zip, sheet);
   const part = zip.file(path);
   if (!part) throw Error("Không tìm thấy trang điểm gốc.");
   let xml = await part.async("string");
@@ -126,10 +183,14 @@ export async function exportDut(
     const cell = "F" + i;
     if (text(cell)) existing++;
     const rowPattern = new RegExp(
-      '<row\\b[^>]*\\br="' + i + '"[^>]*>[\\s\\S]*?</row>',
+      '<row\\b([^>]*\\br="' + i + '"[^>]*)(?:\\s*/>|>([\\s\\S]*?)</row>)',
     );
-    const row = xml.match(rowPattern)?.[0];
-    if (!row) throw Error("Thiếu dòng " + i);
+    const rowMatch = xml.match(rowPattern);
+    if (!rowMatch || rowMatch.index === undefined)
+      throw Error("Thiếu dòng " + i);
+    const row = rowMatch[2] === undefined
+      ? "<row" + rowMatch[1] + "></row>"
+      : rowMatch[0];
     const pattern = new RegExp(
       '<c\\b(?=[^>]*\\br="' + cell + '")([^>]*?)(?:\\s*/>|>[\\s\\S]*?</c>)',
     );
@@ -138,11 +199,13 @@ export async function exportDut(
       ? old[1].replace(/\s+t="[^"]*"/, "")
       : ' r="' + cell + '"';
     const replacement = "<c" + attrs + "><v>" + grades.get(id) + "</v></c>";
-    xml = xml.replace(row, () =>
-      old
-        ? row.replace(pattern, () => replacement)
-        : row.replace("</row>", replacement + "</row>"),
-    );
+    const updatedRow = old
+      ? row.replace(pattern, () => replacement)
+      : insertCellInOrder(row, cell, replacement);
+    xml =
+      xml.slice(0, rowMatch.index) +
+      updatedRow +
+      xml.slice(rowMatch.index + rowMatch[0].length);
     filled.add(id);
   }
   if (!filled.size || filled.size !== grades.size)
@@ -155,6 +218,18 @@ export async function exportDut(
   )
     return "Đã hủy xuất.";
   zip.file(path, xml);
+  const wbPart = zip.file("xl/workbook.xml");
+  if (wbPart) {
+    const wbXml = await wbPart.async("string");
+    if (/<calcPr\b/.test(wbXml) && !/\bfullCalcOnLoad="1"/.test(wbXml)) {
+      const nextWb = wbXml.replace(/<calcPr\b([^>]*?)(\/?>)/, (m, attrs, end) =>
+        /\bfullCalcOnLoad=/.test(attrs)
+          ? m.replace(/\bfullCalcOnLoad="[^"]*"/, 'fullCalcOnLoad="1"')
+          : "<calcPr" + attrs + ' fullCalcOnLoad="1"' + end,
+      );
+      zip.file("xl/workbook.xml", nextWb);
+    }
+  }
   const blob = await zip.generateAsync({
     type: "blob",
     mimeType:
@@ -167,11 +242,14 @@ export async function exportDut(
     if (id && check.worksheets[0].getCell("F" + i).value !== grades.get(id))
       throw Error("Không xác minh được BT dòng " + i);
   }
+  const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
+  a.href = url;
   a.download = file.name;
+  document.body?.appendChild?.(a);
   a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 15000);
+  a.remove?.();
+  setTimeout(() => URL.revokeObjectURL(url), 15000);
   return (
     "Đã xuất bản sao mẫu DUT cho " +
     filled.size +

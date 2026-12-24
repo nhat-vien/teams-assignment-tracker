@@ -958,3 +958,62 @@ try {
   URL.revokeObjectURL(download.href);
   Object.assign(globalThis, exportGlobals);
 }
+
+// Regression tests: ordered cell insertion before G5 and non-matching sheetId -> sheet XML path.
+import JSZip from "jszip";
+const orderZip = await JSZip.loadAsync(await fakeTemplate.arrayBuffer());
+const wbXml = await orderZip.file("xl/workbook.xml").async("string");
+orderZip.file("xl/workbook.xml", wbXml.replace(/sheetId="1"/, 'sheetId="7"'));
+const relsXml = await orderZip.file("xl/_rels/workbook.xml.rels").async("string");
+assert.ok(relsXml.includes("sheet1.xml"));
+const orderTemplate = new File(
+  [await orderZip.generateAsync({ type: "arraybuffer" })],
+  "DUT-sheet7.xlsx",
+);
+try {
+  globalThis.document = { createElement: () => download };
+  globalThis.setTimeout = () => 0;
+  await exportDut(
+    orderTemplate,
+    [
+      gradedA,
+      {
+        ...gradedB,
+        evidence: "Không có bài",
+        raw: "unknown",
+        missingTeams: true,
+      },
+    ],
+    1,
+    completeScope,
+    2,
+  );
+  const outZip = await JSZip.loadAsync(
+    await (await fetch(download.href)).arrayBuffer(),
+  );
+  const sheetXml = await outZip.file("xl/worksheets/sheet1.xml").async("string");
+  const idxF = sheetXml.indexOf('r="F5"');
+  const idxG = sheetXml.indexOf('r="G5"');
+  assert.ok(idxF > 0 && idxG > 0 && idxF < idxG, "Cell F5 must precede G5");
+  assert.equal(outZip.file("xl/worksheets/sheet7.xml"), null);
+} finally {
+  URL.revokeObjectURL(download.href);
+  Object.assign(globalThis, exportGlobals);
+}
+
+// Regression test: save() sets proper xlsx MIME type and Vietnamese-safe filename.
+import { save as saveExcel } from "./files.ts";
+try {
+  globalThis.document = { createElement: () => download };
+  globalThis.setTimeout = () => 0;
+  await saveExcel(tables([gradedA], 0, true), "Lập trình Linux · 24A");
+  assert.equal(download.download, "Teams-Lập_trình_Linux_24A.xlsx");
+  const blob = await (await fetch(download.href)).blob();
+  assert.equal(
+    blob.type,
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  );
+} finally {
+  URL.revokeObjectURL(download.href);
+  Object.assign(globalThis, exportGlobals);
+}
